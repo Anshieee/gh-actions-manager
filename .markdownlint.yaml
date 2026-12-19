@@ -1,0 +1,5 @@
+# markdownlint (markdownlint-cli2, as used by LazyVim's markdown extra and other editors)
+MD013:
+  line_length: 120
+  # Code blocks hold command output (`--help`), which should stay as the tool prints it
+  code_blocks: false

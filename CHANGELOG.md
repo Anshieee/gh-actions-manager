@@ -34,7 +34,8 @@ Rewritten in Go.
 ### 🐛 Bug Fixes
 
 - fix: An action pinned to the commit SHA of its latest release was reported as outdated
-- fix: Updating `actions/checkout@v4` could also rewrite `actions/checkout@v4.1.0` in the same workflow (to `@v5.0.0.1.0`)
+- fix: Updating `actions/checkout@v4` could also rewrite `actions/checkout@v4.1.0` in the same workflow (to
+  `@v5.0.0.1.0`)
 - fix: `--update` rewrote or committed every workflow, including those without updates
 - fix: A workflow that isn't valid YAML no longer aborts the scan; it is skipped with a warning
 
@@ -48,8 +49,10 @@ Rewritten in Go.
 
 ### 🐛 Bug Fixes
 
-- fix: `--major-only` wrote the full version (e.g. `v7.0.1`) into the first workflow using an action instead of the major tag (`v7`)
-- fix: An action pinned to a commit SHA was only flagged as outdated the first time it appeared; later workflows using it showed no update
+- fix: `--major-only` wrote the full version (e.g. `v7.0.1`) into the first workflow using an action instead of the
+  major tag (`v7`)
+- fix: An action pinned to a commit SHA was only flagged as outdated the first time it appeared; later workflows using
+  it showed no update
 - fix: A SHA pin that doesn't exist in the action's repository no longer crashes the scan
 
 ## v1.2.4
