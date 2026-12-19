@@ -95,12 +95,12 @@ func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 func (a *app) newRootCmd() *cobra.Command {
 	var rootOpts, updateOpts updateOptions
 	root := &cobra.Command{
-		Use:   "actions-update",
+		Use:   "actions-manager",
 		Short: "Find and update outdated actions in GitHub Actions workflows",
 		Long: `Find and update outdated actions in GitHub Actions workflows, in a local clone or a remote repository.
 
 Without a command, update-actions runs.`,
-		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "gh actions-update"},
+		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "gh actions-manager"},
 		Version:       buildVersion(),
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
@@ -117,7 +117,7 @@ Without a command, update-actions runs.`,
 	}
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
-	root.SetVersionTemplate("gh actions-update {{.Version}}\n")
+	root.SetVersionTemplate("gh actions-manager {{.Version}}\n")
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return fmt.Errorf("%w\nRun '%s --help' for usage", err, c.CommandPath())

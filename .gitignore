@@ -1,5 +1,5 @@
 .idea
 dist
-/gh-actions-update
-/gh-actions-update.exe
+/gh-actions-manager
+/gh-actions-manager.exe
 settings.local.json

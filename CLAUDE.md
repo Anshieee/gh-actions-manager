@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Build (the binary must be named gh-actions-update for `gh extension install .`)
-go build -o gh-actions-update .
+# Build (the binary must be named gh-actions-manager for `gh extension install .`)
+go build -o gh-actions-manager .
 
 # Run the CLI
 go run . --help
@@ -18,15 +18,15 @@ go test ./...
 go vet ./...
 gofmt -l -w .
 
-# Install the local build as the `gh actions-update` extension
+# Install the local build as the `gh actions-manager` extension
 gh extension install .
 ```
 
 ## Architecture
 
-This is a Go [GitHub CLI](https://cli.github.com/) extension, `gh actions-update`, that finds and updates outdated
+This is a Go [GitHub CLI](https://cli.github.com/) extension, `gh actions-manager`, that finds and updates outdated
 actions in GitHub Actions workflows. Everything is in `package main` at the repository root; the module path is
-`github.com/dsoftwareinc/gh-actions-update/v2` (it has to end in `/v2` while release tags are v2.x).
+`github.com/dsoftwareinc/gh-actions-manager/v2` (it has to end in `/v2` while release tags are v2.x).
 
 - **`main.go`**: entry point. Sets up colors from the terminal (go-gh `term`), holds the version
   (`currentVersion`, overridden by `-X main.version=<tag>` in release builds), and rewrites the legacy
@@ -57,5 +57,5 @@ a token the tool warns and makes unauthenticated requests.
 
 Bump `currentVersion` in `main.go` and add a `CHANGELOG.md` entry, then publish a GitHub release tagged with that
 version. `.github/workflows/gh-extension.yml` then runs: it cross-compiles with `CGO_ENABLED=0` and
-uploads `gh-actions-update-<os>-<arch>[.exe]` assets, which `gh extension install` picks by platform (the repo must
-stay named `gh-actions-update`).
+uploads `gh-actions-manager-<os>-<arch>[.exe]` assets, which `gh extension install` picks by platform (the repo must
+stay named `gh-actions-manager`).

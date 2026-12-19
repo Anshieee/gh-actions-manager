@@ -1,7 +1,7 @@
-// Command gh-actions-update is a GitHub CLI extension that finds outdated actions in GitHub Actions workflows and
+// Command gh-actions-manager is a GitHub CLI extension that finds outdated actions in GitHub Actions workflows and
 // updates them, in local clones or remote repositories. Install it with:
 //
-//	gh extension install dsoftwareinc/gh-actions-update
+//	gh extension install dsoftwareinc/gh-actions-manager
 package main
 
 import (
@@ -27,7 +27,7 @@ func buildVersion() string {
 	if version != "" {
 		return version
 	}
-	// `go install github.com/dsoftwareinc/gh-actions-update/v2@vX.Y.Z` records the version it installed.
+	// `go install github.com/dsoftwareinc/gh-actions-manager/v2@vX.Y.Z` records the version it installed.
 	if info, ok := debug.ReadBuildInfo(); ok && releaseVersionPattern.MatchString(info.Main.Version) {
 		return info.Main.Version
 	}

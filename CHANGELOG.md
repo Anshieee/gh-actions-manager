@@ -1,3 +1,12 @@
+## Unreleased
+
+### ⚠️ Breaking Changes
+
+- Renamed the project to `gh-actions-manager`: the repository is now `dsoftwareinc/gh-actions-manager`, the command is
+  `gh actions-manager`, the standalone binary is `gh-actions-manager`, and the Go module is
+  `github.com/dsoftwareinc/gh-actions-manager/v2`. Switch an existing install with
+  `gh extension remove actions-update && gh extension install dsoftwareinc/gh-actions-manager`
+
 ## v2.0.0
 
 Rewritten in Go.

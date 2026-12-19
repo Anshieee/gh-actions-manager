@@ -1,4 +1,4 @@
-# Code of Conduct - github-actions-cli
+# Code of Conduct - gh-actions-manager
 
 ## Our Pledge
 

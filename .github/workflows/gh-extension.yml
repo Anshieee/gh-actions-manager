@@ -1,6 +1,6 @@
 # Builds the binaries of the extension and attaches them to the GitHub release, so it can be installed as a
-# precompiled GitHub CLI extension: `gh extension install dsoftwareinc/gh-actions-update`.
-# gh picks the release asset named `gh-actions-update-<os>-<arch>[.exe]` matching the user's platform.
+# precompiled GitHub CLI extension: `gh extension install dsoftwareinc/gh-actions-manager`.
+# gh picks the release asset named `gh-actions-manager-<os>-<arch>[.exe]` matching the user's platform.
 
 name: Release gh extension binaries
 
@@ -49,11 +49,11 @@ jobs:
             ext=""
             [[ $goos == windows ]] && ext=".exe"
             CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
-              -o "dist/gh-actions-update-$goos-$goarch$ext" .
+              -o "dist/gh-actions-manager-$goos-$goarch$ext" .
           done
 
       - name: Smoke test
-        run: ./dist/gh-actions-update-linux-amd64 --version
+        run: ./dist/gh-actions-manager-linux-amd64 --version
 
       - name: Upload to release
         env:

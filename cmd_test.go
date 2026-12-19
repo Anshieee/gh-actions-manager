@@ -291,7 +291,7 @@ func TestNormalizeLegacyArgs(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	res := runCmd(t, newFakeAPI(), "", "--version")
-	if want := "gh actions-update " + currentVersion + "\n"; res.err != nil || res.stdout != want {
+	if want := "gh actions-manager " + currentVersion + "\n"; res.err != nil || res.stdout != want {
 		t.Errorf("got %q, %v; want %q", res.stdout, res.err, want)
 	}
 }

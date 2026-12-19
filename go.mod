@@ -1,4 +1,4 @@
-module github.com/dsoftwareinc/gh-actions-update/v2
+module github.com/dsoftwareinc/gh-actions-manager/v2
 
 go 1.27.3
 
