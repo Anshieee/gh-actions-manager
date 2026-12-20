@@ -3,3 +3,4 @@ dist
 /gh-actions-manager
 /gh-actions-manager.exe
 settings.local.json
+.DS_Store
