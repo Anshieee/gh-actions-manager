@@ -101,14 +101,15 @@ func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 }
 
 func (a *app) newRootCmd() *cobra.Command {
-	var rootOpts, updateOpts updateOptions
+	var updateOpts updateOptions
+	var rootOpts, runsOpts runsOptions
 	root := &cobra.Command{
 		Use:   "actions-manager",
-		Short: "Update outdated actions in GitHub Actions workflows, and browse workflow runs and their logs",
-		Long: `Find and update outdated actions in GitHub Actions workflows, in a local clone or a remote repository,
-and browse a repository's workflow runs, their jobs and logs.
+		Short: "Browse workflow runs and their logs, and update outdated actions in GitHub Actions workflows",
+		Long: `Browse a repository's workflow runs, their jobs and logs, and find and update outdated actions in GitHub
+Actions workflows, in a local clone or a remote repository.
 
-Without a command, update-actions runs.`,
+Without a command, the runs view opens, as with runs, and takes its flags.`,
 		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "gh actions-manager"},
 		Version:       buildVersion(),
 		Args:          cobra.NoArgs,
@@ -122,7 +123,14 @@ Without a command, update-actions runs.`,
 				a.log.level = levelInfo
 			}
 		},
-		RunE: func(*cobra.Command, []string) error { return a.runUpdateActions(rootOpts) },
+		RunE: func(*cobra.Command, []string) error {
+			err := a.runRuns(rootOpts)
+			if errors.Is(err, errNoTerminal) {
+				return errors.New("without a command, gh actions-manager opens the runs view, which needs a terminal; " +
+					"to check actions for updates, run gh actions-manager update-actions")
+			}
+			return err
+		},
 	}
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
@@ -139,7 +147,7 @@ Without a command, update-actions runs.`,
 		`GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"`)
 	flags.BoolVarP(&a.majorOnly, "major-only", "m", false,
 		"Update major versions only, e.g., v1.2.3 will not be upgraded to v1.2.4 but to v2")
-	addUpdateFlags(root, &rootOpts)
+	addRunsFlags(root, &rootOpts)
 
 	updateCmd := &cobra.Command{
 		Use:   "update-actions",
@@ -166,7 +174,6 @@ WORKFLOW is a path to the workflow file, or its file name in .github/workflows.`
 		RunE:  func(*cobra.Command, []string) error { return a.runListWorkflows() },
 	}
 
-	var runsOpts runsOptions
 	runsCmd := &cobra.Command{
 		Use:   "runs",
 		Short: "Browse workflow runs, their jobs and logs",
@@ -180,16 +187,7 @@ The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which 
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return a.runRuns(runsOpts) },
 	}
-	runsFlags := runsCmd.Flags()
-	runsFlags.StringVarP(&runsOpts.filter.Branch, "branch", "b", "", "Show the runs of a branch")
-	runsFlags.StringVarP(&runsOpts.filter.Workflow, "workflow", "w", "",
-		"Show the runs of a workflow, by file name (ci.yml) or ID")
-	runsFlags.StringVarP(&runsOpts.filter.Event, "event", "e", "", "Show the runs triggered by an event, e.g. push")
-	runsFlags.StringVarP(&runsOpts.filter.Status, "status", "s", "",
-		"Show the runs with a status or conclusion, e.g. in_progress or failure")
-	runsFlags.StringVar(&runsOpts.filter.Actor, "actor", "", "Show the runs started by a user")
-	runsFlags.IntVarP(&runsOpts.limit, "limit", "L", 50, "Number of runs to show")
-	runsFlags.DurationVar(&runsOpts.interval, "interval", 30*time.Second, "Time between refreshes, 0 to turn them off")
+	addRunsFlags(runsCmd, &runsOpts)
 
 	root.AddCommand(updateCmd, listActionsCmd, listWorkflowsCmd, runsCmd)
 	return root
@@ -201,6 +199,21 @@ type runsOptions struct {
 	interval time.Duration
 }
 
+func addRunsFlags(cmd *cobra.Command, opts *runsOptions) {
+	flags := cmd.Flags()
+	flags.StringVarP(&opts.filter.Branch, "branch", "b", "", "Show the runs of a branch")
+	flags.StringVarP(&opts.filter.Workflow, "workflow", "w", "", "Show the runs of a workflow, by file name (ci.yml) or ID")
+	flags.StringVarP(&opts.filter.Event, "event", "e", "", "Show the runs triggered by an event, e.g. push")
+	flags.StringVarP(&opts.filter.Status, "status", "s", "",
+		"Show the runs with a status or conclusion, e.g. in_progress or failure")
+	flags.StringVar(&opts.filter.Actor, "actor", "", "Show the runs started by a user")
+	flags.IntVarP(&opts.limit, "limit", "L", 50, "Number of runs to show")
+	flags.DurationVar(&opts.interval, "interval", 30*time.Second, "Time between refreshes, 0 to turn them off")
+}
+
+// errNoTerminal is the error of the runs view without a terminal.
+var errNoTerminal = errors.New("the runs view needs a terminal; in scripts, use gh run list and gh run view")
+
 func (a *app) runRuns(opts runsOptions) error {
 	if opts.limit < 1 {
 		return fmt.Errorf("--limit must be at least 1, got %d", opts.limit)
@@ -209,7 +222,7 @@ func (a *app) runRuns(opts runsOptions) error {
 		return fmt.Errorf("--interval can't be negative, got %s", opts.interval)
 	}
 	if !a.interactive {
-		return errors.New("the runs view needs a terminal; in scripts, use gh run list and gh run view")
+		return errNoTerminal
 	}
 	gh, err := a.github()
 	if err != nil {

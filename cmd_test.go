@@ -115,20 +115,18 @@ func releasesAPI(checkout, setupPython string) *fakeAPI {
 
 func TestUpdateActionsDryRun(t *testing.T) {
 	root := newLocalRepo(t)
-	for _, args := range [][]string{{"update-actions"}, {}} {
-		res := runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", append([]string{"--repo", root}, args...)...)
-		if res.err != nil {
-			t.Fatal(res.err)
-		}
-		want := ".github/workflows/ci.yml (CI):\n" +
-			"\tactions/checkout            v3.5.0 ==> v4.0.0\n" +
-			"\tactions/setup-python        v4.0.0\n"
-		if res.stdout != want {
-			t.Errorf("args %v: stdout =\n%s\nwant:\n%s", args, res.stdout, want)
-		}
-		if got := readFile(t, ciPath(root)); got != sampleWorkflow {
-			t.Errorf("dry run modified the workflow:\n%s", got)
-		}
+	res := runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", "--repo", root, "update-actions")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	want := ".github/workflows/ci.yml (CI):\n" +
+		"\tactions/checkout            v3.5.0 ==> v4.0.0\n" +
+		"\tactions/setup-python        v4.0.0\n"
+	if res.stdout != want {
+		t.Errorf("stdout =\n%s\nwant:\n%s", res.stdout, want)
+	}
+	if got := readFile(t, ciPath(root)); got != sampleWorkflow {
+		t.Errorf("dry run modified the workflow:\n%s", got)
 	}
 }
 
@@ -139,7 +137,6 @@ func TestUpdateActionsUpdatesLocalFiles(t *testing.T) {
 	}{
 		{"subcommand", []string{"update-actions", "--update"}},
 		{"subcommand short flag", []string{"update-actions", "-u"}},
-		{"root command", []string{"-u"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -220,7 +217,7 @@ jobs:
       - uses: actions/checkout@v3.5.0
 `)
 	api := releasesAPI("v4.0.0", "v4.0.0")
-	res := runCmd(t, api, "token", "--repo", root)
+	res := runCmd(t, api, "token", "--repo", root, "update-actions")
 	if res.err != nil {
 		t.Fatal(res.err)
 	}
@@ -230,7 +227,7 @@ jobs:
 }
 
 func TestUpdateActionsNoWorkflows(t *testing.T) {
-	res := runCmd(t, newFakeAPI(), "token", "--repo", t.TempDir())
+	res := runCmd(t, newFakeAPI(), "token", "--repo", t.TempDir(), "update-actions")
 	if res.err != nil {
 		t.Fatal(res.err)
 	}
@@ -255,7 +252,8 @@ func TestTokenResolution(t *testing.T) {
 		t.Errorf("with a resolved token: stderr = %q, token = %q", res.stderr, res.tokenUsed)
 	}
 
-	res = runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "gh-cli-token", "--repo", root, "--github-token", "flag-token")
+	res = runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "gh-cli-token", "--repo", root, "--github-token", "flag-token",
+		"update-actions")
 	if res.tokenUsed != "flag-token" {
 		t.Errorf("--github-token: token = %q", res.tokenUsed)
 	}
@@ -263,11 +261,11 @@ func TestTokenResolution(t *testing.T) {
 
 func TestVerbosity(t *testing.T) {
 	root := newLocalRepo(t)
-	res := runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", "--repo", root)
+	res := runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", "--repo", root, "update-actions")
 	if strings.Contains(res.stderr, "INFO") {
 		t.Errorf("INFO logs shown without -v: %q", res.stderr)
 	}
-	res = runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", "--repo", root, "-v")
+	res = runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", "--repo", root, "-v", "update-actions")
 	if !strings.Contains(res.stderr, "INFO Getting latest release for repository: actions/checkout") ||
 		strings.Contains(res.stderr, "DEBUG") {
 		t.Errorf("-v: stderr = %q", res.stderr)
@@ -311,5 +309,25 @@ func TestRunsFlagErrors(t *testing.T) {
 		if res := runCmd(t, newTestRunsAPI(), "token", args...); res.err == nil {
 			t.Errorf("%v: expected an error", args)
 		}
+	}
+}
+
+func TestRootCommandOpensTheRunsView(t *testing.T) {
+	res := runCmd(t, newTestRunsAPI(), "token", "--repo", "owner/repo")
+	if res.err == nil || !strings.Contains(res.err.Error(), "opens the runs view, which needs a terminal") ||
+		!strings.Contains(res.err.Error(), "gh actions-manager update-actions") {
+		t.Errorf("err = %v, want an error about the terminal that points to update-actions", res.err)
+	}
+	if res.apiCreated {
+		t.Error("no request should be made")
+	}
+	// The root command takes the runs view's flags, and no longer update-actions' ones.
+	if res := runCmd(t, newTestRunsAPI(), "token", "--branch", "main", "--limit", "0"); res.err == nil ||
+		!strings.Contains(res.err.Error(), "--limit must be at least 1") {
+		t.Errorf("--limit 0: err = %v", res.err)
+	}
+	if res := runCmd(t, newTestRunsAPI(), "token", "-u"); res.err == nil ||
+		!strings.Contains(res.err.Error(), "unknown shorthand flag: 'u'") {
+		t.Errorf("-u: err = %v", res.err)
 	}
 }

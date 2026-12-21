@@ -1,5 +1,11 @@
 ## Unreleased
 
+### ⚠️ Breaking Changes
+
+- Without a command, `gh actions-manager` now opens the `runs` view, and takes its options, instead of running
+  `update-actions`. To check actions for updates, run `gh actions-manager update-actions`, with `--update` to apply
+  them. Without a terminal, as in CI, `gh actions-manager` alone fails and says so
+
 ### 🚀 Features
 
 - `runs` command: browse a repository's workflow runs, their jobs and logs in a full-screen view that refreshes by

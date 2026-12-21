@@ -32,7 +32,7 @@ actions in GitHub Actions workflows. Everything is in `package main` at the repo
   (`currentVersion`, overridden by `-X main.version=<tag>` in release builds), rewrites the legacy
   `-commit-msg` flag to `--commit-msg`, and sets `app.interactive` when stdin and stdout are a terminal.
 - **`cmd.go`**: cobra commands. `app` holds the global flags and creates the GitHub API client lazily (`app.github`),
-  so local-only commands never resolve a token. The root command runs `update-actions` and accepts its flags too.
+  so local-only commands never resolve a token. The root command opens the `runs` view and accepts its flags too.
   Subcommands: `update-actions`, `list-actions`, `list-workflows`, `runs` (refuses to start without a terminal).
 - **`repo.go`**: the `repository` interface with two implementations. `localRepo` reads/writes files under the git
   root found by walking up from `--repo`; `remoteRepo` (`--repo OWNER/REPO`) goes through the API and commits each

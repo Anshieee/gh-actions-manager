@@ -1,7 +1,7 @@
 # gh actions-manager
 
-A [GitHub CLI](https://cli.github.com/) extension that finds outdated actions in your GitHub Actions workflow files and
-updates them, and lets you browse workflow runs, their jobs and logs in your terminal. It works with both local
+A [GitHub CLI](https://cli.github.com/) extension that lets you browse workflow runs, their jobs and logs in your
+terminal, and finds outdated actions in your GitHub Actions workflow files and updates them. It works with both local
 repository clones and remote GitHub repositories.
 
 > [!NOTE]
@@ -45,10 +45,19 @@ go install github.com/dsoftwareinc/gh-actions-manager/v2@latest
 
 ## Quick start
 
-Run inside a local repository clone (or any directory in it) to see which actions have updates available:
+Run inside a local repository clone (or any directory in it) to browse its latest workflow runs, the jobs of a run and
+their logs:
 
 ```shell
 gh actions-manager
+```
+
+A failed run opens on its first error. Press `?` in the view for its keys; see [`runs`](#runs-default) for more.
+
+To see which actions have updates available:
+
+```shell
+gh actions-manager update-actions
 ```
 
 ```text
@@ -62,14 +71,14 @@ GitHub Actions CLI, scanning repo in /path/to/repo
 Actions with an `==>` have a newer version available. To apply the updates, pass `--update`:
 
 ```shell
-gh actions-manager --update
+gh actions-manager update-actions --update
 ```
 
 If your workflows pin major tags (`actions/checkout@v5`), add `-m` to keep them that way. Without it, the latest
 full version is suggested (`v7.0.1`), and even an up-to-date `@v7` is flagged because `v7.0.1` is newer:
 
 ```shell
-gh actions-manager -m --update
+gh actions-manager update-actions -m --update
 ```
 
 ```text
@@ -100,43 +109,14 @@ The `runs` view uses the same token to read the runs, jobs and logs of a reposit
 
 ## Commands
 
-### `update-actions` (default)
-
-Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
-rewritten in place, and remote repositories get one commit per updated workflow.
-
-This is the command that runs when you invoke `gh actions-manager` with no subcommand, and it takes the same options
-either way.
-
-```shell
-# Check for updates in the current repository
-gh actions-manager
-
-# Apply updates to local workflow files
-gh actions-manager --update
-
-# Check and update a remote repository
-gh actions-manager --repo OWNER/REPO --update
-
-# Use a custom commit message when updating a remote repository
-gh actions-manager --repo OWNER/REPO --update --commit-msg "chore: update actions"
-```
-
-```text
-Usage:
-  gh actions-manager update-actions [flags]
-
-Flags:
-      --commit-msg string   Commit message, only used for remote repos (default "chore(ci):update actions")
-  -h, --help                help for update-actions
-  -u, --update              Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
-```
-
-### `runs`
+### `runs` (default)
 
 Browse a repository's latest workflow runs, the jobs of a run and the log of a job, in a full-screen view modeled on
 the [GitHub Actions Manager](https://plugins.jetbrains.com/plugin/19347-github-actions-manager) plugin for JetBrains
 IDEs.
+
+This is the command that runs when you invoke `gh actions-manager` with no subcommand, and it takes the same options
+either way.
 
 ```shell
 gh actions-manager runs
@@ -182,6 +162,35 @@ Flags:
   -L, --limit int           Number of runs to show (default 50)
   -s, --status string       Show the runs with a status or conclusion, e.g. in_progress or failure
   -w, --workflow string     Show the runs of a workflow, by file name (ci.yml) or ID
+```
+
+### `update-actions`
+
+Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
+rewritten in place, and remote repositories get one commit per updated workflow.
+
+```shell
+# Check for updates in the current repository
+gh actions-manager update-actions
+
+# Apply updates to local workflow files
+gh actions-manager update-actions --update
+
+# Check and update a remote repository
+gh actions-manager --repo OWNER/REPO update-actions --update
+
+# Use a custom commit message when updating a remote repository
+gh actions-manager --repo OWNER/REPO update-actions --update --commit-msg "chore: update actions"
+```
+
+```text
+Usage:
+  gh actions-manager update-actions [flags]
+
+Flags:
+      --commit-msg string   Commit message, only used for remote repos (default "chore(ci):update actions")
+  -h, --help                help for update-actions
+  -u, --update              Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
 ```
 
 ### `list-workflows`
@@ -231,14 +240,19 @@ Available Commands:
   update-actions Show actions that have updates in repository workflows, and optionally update them
 
 Flags:
-      --commit-msg string     Commit message, only used for remote repos (default "chore(ci):update actions")
+      --actor string          Show the runs started by a user
+  -b, --branch string         Show the runs of a branch
+  -e, --event string          Show the runs triggered by an event, e.g. push
       --github-token string   GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"
   -h, --help                  help for gh actions-manager
+      --interval duration     Time between refreshes, 0 to turn them off (default 30s)
+  -L, --limit int             Number of runs to show (default 50)
   -m, --major-only            Update major versions only, e.g., v1.2.3 will not be upgraded to v1.2.4 but to v2
       --repo string           Repository to analyze, a local directory or OWNER/REPO (default ".")
-  -u, --update                Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
+  -s, --status string         Show the runs with a status or conclusion, e.g. in_progress or failure
   -v, --verbose count         Increase verbosity: -v shows progress, -vv debug details
       --version               version for gh actions-manager
+  -w, --workflow string       Show the runs of a workflow, by file name (ci.yml) or ID
 ```
 
 ## Development
