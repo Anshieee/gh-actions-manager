@@ -674,8 +674,7 @@ func (v *runsView) refresh() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// open opens what the focused pane shows in the browser: the run, the job or step, or the step of the log line
-// at the top of the log pane.
+// open opens the selected run, or job or step, in the browser, when the runs or the jobs pane has the focus.
 func (v *runsView) open() tea.Cmd {
 	var url string
 	switch v.focus {
@@ -688,13 +687,6 @@ func (v *runsView) open() tea.Cmd {
 			url = j.HTMLURL
 			if s := v.rows[v.jobList.index].step; s != nil {
 				url += fmt.Sprintf("#step:%d:1", s.Number)
-			}
-		}
-	default:
-		if v.logJob.ID != 0 {
-			url = v.logJob.HTMLURL
-			if n := v.stepAtTop(); n > 0 {
-				url += fmt.Sprintf("#step:%d:1", n)
 			}
 		}
 	}
@@ -943,17 +935,6 @@ func (v *runsView) logJobSteps() []github.Step {
 		return steps
 	}
 	return v.logJob.Steps
-}
-
-// stepAtTop returns the number of the step whose log is at the top of the log pane, 0 if none.
-func (v *runsView) stepAtTop() int {
-	top, step, best := v.lineAtTop(), 0, -1
-	for n, line := range v.stepLines {
-		if line <= top && line > best {
-			step, best = n, line
-		}
-	}
-	return step
 }
 
 // contextLines is how many lines are kept above a line jumped to, as context.

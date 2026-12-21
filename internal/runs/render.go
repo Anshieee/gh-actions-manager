@@ -294,7 +294,7 @@ func (v *runsView) renderFooter() string {
 	case v.focus == paneJobs:
 		hints = "↑↓ select · → steps · enter log · o open · r refresh · tab pane · z zoom · ? keys · q quit"
 	default:
-		hints = "↑↓ scroll · [ ] step · e E error · / search · t time · w wrap · o open · z zoom · ? keys · q quit"
+		hints = "↑↓ scroll · [ ] step · e E error · / search · t time · w wrap · z zoom · ? keys · q quit"
 	}
 	return fit(styleFaint.Render(" "+hints), v.width)
 }
@@ -307,7 +307,6 @@ func helpLines() []string {
 		{"Everywhere", [][2]string{
 			{"tab, shift+tab", "next, previous pane"},
 			{"z", "zoom the pane in and out"},
-			{"o", "open the run, job or step in the browser"},
 			{"r", "refresh now (the view also refreshes by itself)"},
 			{"q, ctrl+c", "quit"},
 		}},
@@ -316,6 +315,7 @@ func helpLines() []string {
 			{"pgup pgdn, g G", "page, first, last"},
 			{"enter", "go to the jobs, or the log"},
 			{"→ ←, l h, space", "show, hide a job's steps"},
+			{"o", "open the run, job or step in the browser"},
 		}},
 		{"Log", [][2]string{
 			{"↑ ↓, pgup pgdn, g G", "scroll"},

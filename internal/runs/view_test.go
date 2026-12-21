@@ -391,6 +391,11 @@ func TestRunsViewOpen(t *testing.T) {
 	if strings.Join(tv.opened, " ") != strings.Join(want, " ") {
 		t.Errorf("opened %q, want %q", tv.opened, want)
 	}
+	// Not from the log.
+	tv.press("tab", "o")
+	if tv.focus != paneLog || len(tv.opened) != 2 || tv.status != "" {
+		t.Errorf("o in the log: focus %d, opened %q, status %q; want nothing opened", tv.focus, tv.opened, tv.status)
+	}
 }
 
 func TestRunsViewExpiredLog(t *testing.T) {
