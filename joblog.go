@@ -37,8 +37,8 @@ const (
 )
 
 // parseJobLog reads a job's raw log and splits it into j's steps. The log is one stream of timestamped lines;
-// GitHub doesn't say where a step starts, so as in the JetBrains plugin a line that may start a step (a group, or
-// the post-job cleanup) is matched by its time against the times of the steps. A read error is returned as is,
+// GitHub doesn't say where a step starts, so a line that may start a step (a group, or the post-job cleanup) is
+// matched by its time against the times of the steps. A read error is returned as is,
 // so a truncated log is never shown as if it were complete.
 func parseJobLog(r io.Reader, j job) (*jobLog, error) {
 	steps := j.Steps

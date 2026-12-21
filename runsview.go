@@ -23,8 +23,8 @@ const (
 	paneLog
 )
 
-// runsView is the interactive view of a repository's workflow runs, laid out as in the JetBrains plugin: the
-// runs, the jobs of the selected run, and the log of the selected job. It refreshes every interval.
+// runsView is the interactive view of a repository's workflow runs: the runs, the jobs of the selected run, and the
+// log of the selected job. It refreshes every interval.
 //
 // Requests run in tea.Cmds, off the update loop. Each response says what it was for (a run, a job), and one that
 // arrives after the selection moved on is cached but not shown.

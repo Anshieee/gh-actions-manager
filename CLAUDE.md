@@ -49,9 +49,9 @@ actions in GitHub Actions workflows. Everything is in `package main` at the repo
   longer timeout); it is `errNotFound` while the job runs and once the log has expired.
 - **`remote.go`**: `githubRepoName` turns `--repo` into OWNER/REPO; for a local clone, from its git remotes on the
   API's host, preferring as gh does the one `gh repo set-default` chose, then `upstream`, `github`, `origin`.
-- **`joblog.go`**: `parseJobLog` splits a job's raw log into its steps the way the JetBrains plugin's `JobLogParser`
-  does: a line that may start a step (`##[group]`, post-job cleanup) is matched by its timestamp against the step
-  times. `sanitizeLogText` keeps colours (SGR sequences) and drops every other escape sequence and control character.
+- **`joblog.go`**: `parseJobLog` splits a job's raw log into its steps: a line that may start a step (`##[group]`,
+  post-job cleanup) is matched by its timestamp against the step times. `sanitizeLogText` keeps colours (SGR
+  sequences) and drops every other escape sequence and control character.
 - **`runsview.go`**, **`runsview_render.go`**: the `runs` view, a Bubble Tea v2 (`charm.land/...`) model: state,
   messages and keys, then layout and rendering. Requests run in `tea.Cmd`s and their responses say which run or job
   they are for: one for an old selection is cached, not shown. `debounce` delays the requests a selection needs while

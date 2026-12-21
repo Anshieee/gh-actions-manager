@@ -111,9 +111,7 @@ The `runs` view uses the same token to read the runs, jobs and logs of a reposit
 
 ### `runs` (default)
 
-Browse a repository's latest workflow runs, the jobs of a run and the log of a job, in a full-screen view modeled on
-the [GitHub Actions Manager](https://plugins.jetbrains.com/plugin/19347-github-actions-manager) plugin for JetBrains
-IDEs.
+Browse a repository's latest workflow runs, the jobs of a run and the log of a job, in a full-screen view.
 
 This is the command that runs when you invoke `gh actions-manager` with no subcommand, and it takes the same options
 either way.
