@@ -28,7 +28,7 @@ type App struct {
 	Color          Styler // for stdout
 	ErrColor       Styler // for stderr
 	Log            *Logger
-	// interactive is set when stdin and stdout are a terminal, which the runs view needs.
+	// Interactive is set when stdin and stdout are a terminal, which the runs view needs.
 	Interactive bool
 
 	Verbose   int
@@ -36,7 +36,7 @@ type App struct {
 	Token     string
 	MajorOnly bool
 
-	// resolveToken returns the token to use (flagToken when set) and the GitHub host it is for.
+	// ResolveToken returns the token to use (flagToken when set) and the GitHub host it is for.
 	ResolveToken func(flagToken string) (token, host string)
 	NewAPI       func(token, host string) (github.API, error)
 
@@ -86,7 +86,8 @@ func (a *App) GitHub() (github.API, error) {
 func (a *App) APIHost() string { return a.apiHost }
 
 // AddGlobalFlags adds the flags every command takes to cmd, the root: --verbose, --repo, --github-token and
-// --major-only.
+// --major-only. It also sets cmd.PersistentPreRun, which applies --verbose to the logger: a hook set on cmd later
+// replaces it, and cobra runs a subcommand's own PersistentPreRun instead of it.
 func (a *App) AddGlobalFlags(cmd *cobra.Command) {
 	cmd.PersistentPreRun = func(*cobra.Command, []string) { a.Log.SetVerbosity(a.Verbose) }
 	flags := cmd.PersistentFlags()

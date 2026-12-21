@@ -98,8 +98,11 @@ func TestOwnerRepo(t *testing.T) {
 	}
 }
 
+// testUpdater returns an updater on api that logs everything, so that the race detector also checks its logging.
 func testUpdater(api github.API, majorOnly bool) *updater {
-	return newUpdater(api, majorOnly, cmdutil.NewLogger(io.Discard, false))
+	log := cmdutil.NewLogger(io.Discard, false)
+	log.SetVerbosity(2)
+	return newUpdater(api, majorOnly, log)
 }
 
 func assertLatest(t *testing.T, u *updater, uses, want string) {

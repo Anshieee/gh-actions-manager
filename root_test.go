@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
@@ -38,6 +41,50 @@ func runCmd(t *testing.T, api *githubtest.Fake, resolvedToken string, args ...st
 	res.err = execute(a, normalizeLegacyArgs(args))
 	res.stdout, res.stderr = stdout.String(), stderr.String()
 	return res
+}
+
+// TestRootRunsUpdateActions runs update-actions through the real root: the root adds the command, the global flags
+// work after its name, -v reaches the logger, and main's rewrite of -commit-msg reaches --commit-msg.
+func TestRootRunsUpdateActions(t *testing.T) {
+	api := githubtest.NewFake()
+	api.AddRelease("actions/checkout", "v4.0.0", time.Now())
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v3\n")
+	t.Chdir(t.TempDir())
+	res := runCmd(t, api, "token", "update-actions", "--repo", "owner/repo", "-v", "-u", "-commit-msg", "ci: bump")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if len(api.Puts) != 1 || api.Puts[0].Message != "ci: bump" ||
+		!strings.Contains(api.Puts[0].Content, "actions/checkout@v4.0.0") {
+		t.Errorf("got commits %+v, want one, of ci.yml with actions/checkout@v4.0.0 and the message ci: bump", api.Puts)
+	}
+	if !strings.Contains(res.stderr, "INFO Found 1 workflows in owner/repo") {
+		t.Errorf("stderr = %q, want -v's info lines", res.stderr)
+	}
+}
+
+// TestRootRunsListWorkflowsLocally runs list-workflows through the real root, in a local clone: it needs no token.
+func TestRootRunsListWorkflowsLocally(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{".git", filepath.Join(".github", "workflows")} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ci := filepath.Join(root, ".github", "workflows", "ci.yml")
+	if err := os.WriteFile(ci, []byte("name: CI\non: [push]\njobs: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := runCmd(t, githubtest.NewFake(), "", "list-workflows", "--repo", root)
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if res.stdout != ".github/workflows/ci.yml - CI\n" {
+		t.Errorf("stdout = %q, want ci.yml", res.stdout)
+	}
+	if res.apiCreated || strings.Contains(res.stderr, "token not provided") {
+		t.Errorf("local list-workflows created the API client; stderr = %q", res.stderr)
+	}
 }
 
 func TestUnknownCommand(t *testing.T) {

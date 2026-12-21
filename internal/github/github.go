@@ -177,7 +177,7 @@ func (r *restAPI) PutFile(repo, path, message string, content []byte, sha string
 	return r.client.Do(http.MethodPut, repoPath(repo)+"/contents/"+escapePath(path), bytes.NewReader(body), nil)
 }
 
-// user is a GitHub account, as embedded in other API objects.
+// User is a GitHub account, as embedded in other API objects.
 type User struct {
 	Login string `json:"login"`
 }
@@ -202,7 +202,7 @@ type WorkflowRun struct {
 	Actor        User      `json:"actor"`
 }
 
-// job is a job of a workflow run. Conclusion is empty and CompletedAt zero until the job has completed.
+// Job is a job of a workflow run. Conclusion is empty and CompletedAt zero until the job has completed.
 type Job struct {
 	ID          int64     `json:"id"`
 	RunID       int64     `json:"run_id"`
@@ -218,7 +218,7 @@ type Job struct {
 	Steps       []Step    `json:"steps"`
 }
 
-// step is a step of a job, numbered from 1.
+// Step is a step of a job, numbered from 1.
 type Step struct {
 	Number      int       `json:"number"`
 	Name        string    `json:"name"`

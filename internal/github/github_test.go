@@ -66,7 +66,7 @@ func TestRESTCheckRepo(t *testing.T) {
 		t.Errorf("CheckRepo(owner/repo) = %v", err)
 	}
 	if err := a.CheckRepo("owner/missing"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v, want errNotFound", err)
+		t.Errorf("got %v, want ErrNotFound", err)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestRESTLatestRelease(t *testing.T) {
 		t.Errorf("got %+v, want %+v", rel, want)
 	}
 	if _, err := a.LatestRelease("actions/none"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v, want errNotFound", err)
+		t.Errorf("got %v, want ErrNotFound", err)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestRESTCommit(t *testing.T) {
 	}
 	for _, ref := range []string{shaB, shaC} {
 		if _, err := a.Commit("actions/checkout", ref); !errors.Is(err, ErrNotFound) {
-			t.Errorf("Commit(%s) returned %v, want errNotFound", ref, err)
+			t.Errorf("Commit(%s) returned %v, want ErrNotFound", ref, err)
 		}
 	}
 }
@@ -154,7 +154,7 @@ func TestRESTListDir(t *testing.T) {
 		t.Errorf("got %v, want %v", paths, want)
 	}
 	if _, err := a.ListDir("owner/other", ".github/workflows"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v, want errNotFound", err)
+		t.Errorf("got %v, want ErrNotFound", err)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestRESTGetAndPutFile(t *testing.T) {
 		t.Errorf("got %q, %q", content, sha)
 	}
 	if _, _, err := a.GetFile("owner/repo", ".github/workflows/missing.yml"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v, want errNotFound", err)
+		t.Errorf("got %v, want ErrNotFound", err)
 	}
 
 	if err := a.PutFile("owner/repo", ".github/workflows/ci.yml", "chore: update", []byte("new"), "blob-sha"); err != nil {
@@ -226,7 +226,7 @@ func TestAnonymousClient(t *testing.T) {
 		t.Errorf("got %+v", rel)
 	}
 	if _, err := a.LatestRelease("actions/none"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v, want errNotFound", err)
+		t.Errorf("got %v, want ErrNotFound", err)
 	}
 }
 
@@ -266,7 +266,7 @@ func TestRESTListRuns(t *testing.T) {
 	}
 
 	if _, err := a.ListRuns("owner/other", RunFilter{}, 10); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown repo: err = %v, want errNotFound", err)
+		t.Errorf("unknown repo: err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -338,6 +338,6 @@ func TestRESTJobLogFollowsRedirectWithoutToken(t *testing.T) {
 	}
 
 	if _, err := a.JobLog("owner/repo", 8); !errors.Is(err, ErrNotFound) {
-		t.Errorf("missing log: err = %v, want errNotFound", err)
+		t.Errorf("missing log: err = %v, want ErrNotFound", err)
 	}
 }

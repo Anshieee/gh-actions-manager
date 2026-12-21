@@ -11,7 +11,7 @@ import (
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/workflows"
 )
 
-// execute runs the command args name.
+// execute runs the command line args, which leave out the program name.
 func execute(a *cmdutil.App, args []string) error {
 	root := newRootCmd(a)
 	root.SetArgs(args)
