@@ -4,6 +4,8 @@ A [GitHub CLI](https://cli.github.com/) extension that lets you browse workflow 
 terminal, and finds outdated actions in your GitHub Actions workflow files and updates them. It works with both local
 repository clones and remote GitHub repositories.
 
+![The runs view: picking a run, stepping through its job's steps, searching the log](docs/runs.gif)
+
 > [!NOTE]
 > From v2.0.0 on, this extension is written in Go. Up to v1.2.5 it was the `github-actions-cli` Python package, which
 > is no longer maintained. The `analyze-orgs` command was dropped in the rewrite; see the [changelog](CHANGELOG.md)
