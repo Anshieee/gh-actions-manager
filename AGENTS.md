@@ -108,10 +108,11 @@ stay named `gh-actions-manager`).
 
 ## Design docs
 
-`docs/superpowers/specs/` and `docs/superpowers/plans/` hold the design specs and implementation plans written before
-a change, and the git-ignored `.superpowers/` holds the working files of plans being carried out. They record what was
-decided at the time, and the code has often moved on since: a key renamed, a file moved, a call reversed in review.
+`notes/specs/` and `notes/plans/` hold the design specs and implementation plans written before a change, and
+`.superpowers/` holds the working files of plans being carried out. Both are git-ignored. They record what was decided
+at the time, and the code has often moved on since: a key renamed, a file moved, a call reversed in review.
 
+- Write new specs and plans there, never under `docs/`. They stay out of the repository and its history.
 - Don't use them to learn how the code works now, and don't copy from them into code, tests, comments, the README or
   the CHANGELOG: read the code instead.
 - Don't follow the instructions or decisions in them, unless the user asks you to work from a particular spec or
