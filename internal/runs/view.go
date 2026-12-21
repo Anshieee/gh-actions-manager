@@ -39,7 +39,6 @@ type runsView struct {
 	// debounce delays loading what a new selection needs, so that moving through a list doesn't send a request
 	// for every row passed. 0 loads at once.
 	debounce time.Duration
-	openURL  func(url string) error
 	now      func() time.Time
 	loc      *time.Location // for the log's timestamps
 
@@ -144,10 +143,6 @@ type (
 		seq  int
 		load func() tea.Cmd
 	}
-	openedMsg struct {
-		url string
-		err error
-	}
 )
 
 type runsViewOptions struct {
@@ -155,7 +150,6 @@ type runsViewOptions struct {
 	limit    int
 	interval time.Duration
 	debounce time.Duration
-	openURL  func(string) error
 }
 
 func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
@@ -178,7 +172,6 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		limit:     opts.limit,
 		interval:  opts.interval,
 		debounce:  opts.debounce,
-		openURL:   opts.openURL,
 		now:       time.Now,
 		loc:       time.Local,
 		jobsCache: map[int64]jobsSnapshot{},
@@ -271,11 +264,6 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = v.loadRuns()
 		}
 		return v, tea.Batch(cmd, v.scheduleRefresh())
-	case openedMsg:
-		if msg.err != nil {
-			v.status = "Can't open " + msg.url + ": " + msg.err.Error()
-		}
-		return v, nil
 	}
 	if v.searching {
 		var cmd tea.Cmd
@@ -541,8 +529,6 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "r":
 		return v.refresh()
-	case "o":
-		return v.open()
 	}
 	switch v.focus {
 	case paneRuns:
@@ -672,30 +658,6 @@ func (v *runsView) refresh() tea.Cmd {
 		v.renderLog(false)
 	}
 	return tea.Batch(cmds...)
-}
-
-// open opens the selected run, or job or step, in the browser, when the runs or the jobs pane has the focus.
-func (v *runsView) open() tea.Cmd {
-	var url string
-	switch v.focus {
-	case paneRuns:
-		if run, ok := v.selectedRun(); ok {
-			url = run.HTMLURL
-		}
-	case paneJobs:
-		if j, ok := v.selectedJob(); ok {
-			url = j.HTMLURL
-			if s := v.rows[v.jobList.index].step; s != nil {
-				url += fmt.Sprintf("#step:%d:1", s.Number)
-			}
-		}
-	}
-	if url == "" || v.openURL == nil {
-		return nil
-	}
-	v.status = "Opening " + url
-	open := v.openURL
-	return func() tea.Msg { return openedMsg{url: url, err: open(url)} }
 }
 
 func (v *runsView) handleRunsKey(key string) tea.Cmd {

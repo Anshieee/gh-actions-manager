@@ -60,18 +60,14 @@ func newTestRunsAPI() *githubtest.Fake {
 
 type testView struct {
 	*runsView
-	t      *testing.T
-	opened []string
-	quit   bool
+	t    *testing.T
+	quit bool
 }
 
 func newTestView(t *testing.T, api *githubtest.Fake, width, height int) *testView {
 	t.Helper()
 	tv := &testView{t: t}
-	tv.runsView = newRunsView(api, "owner/repo", runsViewOptions{
-		limit:   50,
-		openURL: func(url string) error { tv.opened = append(tv.opened, url); return nil },
-	})
+	tv.runsView = newRunsView(api, "owner/repo", runsViewOptions{limit: 50})
 	tv.now = func() time.Time { return at("10:05:00") }
 	tv.loc = time.UTC
 	tv.send(tea.WindowSizeMsg{Width: width, Height: height})
@@ -383,18 +379,22 @@ func TestRunsViewLogNavigation(t *testing.T) {
 	}
 }
 
-func TestRunsViewOpen(t *testing.T) {
+func TestRunsViewOIsNotAKey(t *testing.T) {
 	tv := newTestView(t, newTestRunsAPI(), 140, 30)
-	tv.press("o", "tab", "right", "down", "o")
-	want := []string{"https://github.com/owner/repo/actions/runs/1",
-		"https://github.com/owner/repo/actions/runs/1/job/7#step:1:1"}
-	if strings.Join(tv.opened, " ") != strings.Join(want, " ") {
-		t.Errorf("opened %q, want %q", tv.opened, want)
+	tv.press("tab", "right", "down", "tab", "tab") // the runs pane again, with a step selected in the jobs pane
+	for _, p := range []pane{paneRuns, paneJobs, paneLog} {
+		before := tv.screen()
+		tv.press("o")
+		if tv.focus != p || tv.status != "" || tv.screen() != before {
+			t.Errorf("o in pane %d: focus %d, status %q; want nothing to change", p, tv.focus, tv.status)
+		}
+		if strings.Contains(before, "o open") {
+			t.Errorf("pane %d's hints offer o open:\n%s", p, before)
+		}
+		tv.press("tab")
 	}
-	// Not from the log.
-	tv.press("tab", "o")
-	if tv.focus != paneLog || len(tv.opened) != 2 || tv.status != "" {
-		t.Errorf("o in the log: focus %d, opened %q, status %q; want nothing opened", tv.focus, tv.opened, tv.status)
+	if keys := strings.Join(helpLines(), "\n"); strings.Contains(keys, "browser") {
+		t.Errorf("the keys screen still mentions the browser:\n%s", keys)
 	}
 }
 

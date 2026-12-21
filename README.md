@@ -142,7 +142,6 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `e` `E`                     | Next, previous error of the log                                        |
 | `/`, `n` `N`, `esc`         | Search the log, next, previous match, clear the search                 |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
-| `o`                         | Open the selected run, job or step in the browser                      |
 | `z`                         | Zoom the pane in and out                                               |
 | `r`                         | Refresh now                                                            |
 | `?`                         | Show the keys                                                          |

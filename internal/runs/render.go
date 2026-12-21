@@ -290,9 +290,9 @@ func (v *runsView) renderFooter() string {
 	case v.help:
 		hints = "? or esc close · shift+drag selects text (option+drag on macOS) · q quit"
 	case v.focus == paneRuns:
-		hints = "↑↓ select · enter jobs · o open · r refresh · tab pane · z zoom · ? keys · q quit"
+		hints = "↑↓ select · enter jobs · r refresh · tab pane · z zoom · ? keys · q quit"
 	case v.focus == paneJobs:
-		hints = "↑↓ select · → steps · enter log · o open · r refresh · tab pane · z zoom · ? keys · q quit"
+		hints = "↑↓ select · → steps · enter log · r refresh · tab pane · z zoom · ? keys · q quit"
 	default:
 		hints = "↑↓ scroll · [ ] step · e E error · / search · t time · w wrap · z zoom · ? keys · q quit"
 	}
@@ -315,7 +315,6 @@ func helpLines() []string {
 			{"pgup pgdn, g G", "page, first, last"},
 			{"enter", "go to the jobs, or the log"},
 			{"→ ←, l h, space", "show, hide a job's steps"},
-			{"o", "open the run, job or step in the browser"},
 		}},
 		{"Log", [][2]string{
 			{"↑ ↓, pgup pgdn, g G", "scroll"},

@@ -5,13 +5,11 @@ package runs
 import (
 	"errors"
 	"fmt"
-	"io"
 	"path"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/spf13/cobra"
 
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
@@ -96,7 +94,6 @@ func Run(a *cmdutil.App, opts Options) error {
 		limit:    opts.limit,
 		interval: opts.interval,
 		debounce: 150 * time.Millisecond,
-		openURL:  browser.New("", io.Discard, io.Discard).Browse,
 	})
 	_, err = tea.NewProgram(view).Run()
 	return err
