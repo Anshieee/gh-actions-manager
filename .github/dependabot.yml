@@ -1,0 +1,17 @@
+# Opens a pull request each week that updates the Go modules' dependencies, one per module: the extension's and
+# scripts/demo's. The test workflow checks each pull request.
+
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /
+      - /scripts/demo
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: [ "*" ]
+    commit-message:
+      prefix: chore
+      include: scope
