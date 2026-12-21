@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -62,5 +63,12 @@ func TestGithubRepoName(t *testing.T) {
 	git("remote", "add", "origin", "git@github.com:owner/repo.git")
 	if got, err := githubRepoName(sub, "github.com"); err != nil || got != "owner/repo" {
 		t.Errorf("from a subdirectory of a clone: got %q, %v", got, err)
+	}
+}
+
+func mustMkdir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
