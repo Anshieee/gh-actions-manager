@@ -20,6 +20,9 @@ gofmt -l -w .
 
 # Install the local build as the `gh actions-manager` extension
 gh extension install .
+
+# Re-record docs/runs.gif, the README's animation of the runs view (needs tmux, ImageMagick and DejaVu Sans Mono)
+scripts/demo/runs-gif.sh
 ```
 
 ## Architecture
@@ -65,6 +68,10 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     log, so its steps are shown until a refresh finds it completed. Search matches are highlighted in the rendered
     lines (not with the viewport's highlights), so that jumps also work with wrapped lines. Clicks are hit-tested with
     `paneAt`, which follows `layout()`.
+
+`scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out: `runs-gif.sh`
+drives the runs view in tmux and captures its screens, and `main.go` draws them for ImageMagick to join into
+`docs/runs.gif`.
 
 Tests use `githubtest.Fake` (`internal/github/githubtest`) in place of GitHub; `internal/github`'s tests cover the
 REST layer with `httptest`. The workflows tests run their commands under a root with the global flags (`runCmd`);
