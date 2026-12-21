@@ -165,9 +165,15 @@ func (v *runsView) layout() layout {
 
 // innerHeight returns the number of lines inside a pane's borders.
 func (v *runsView) innerHeight(p pane) int {
+	_, h := v.innerSize(p)
+	return h
+}
+
+// innerSize returns the number of cells inside a pane's borders, across and down.
+func (v *runsView) innerSize(p pane) (w, h int) {
 	l := v.layout()
 	r := [...]rect{l.runs, l.jobs, l.log}[p]
-	return max(0, r.h-2)
+	return max(0, r.w-2), max(0, r.h-2)
 }
 
 // paneAt returns the pane drawn at a cell of the screen, and where the cell is inside the pane's border: (0, 0) is

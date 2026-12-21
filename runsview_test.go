@@ -504,6 +504,64 @@ func TestRunsViewClickFocusesPanes(t *testing.T) {
 	}
 }
 
+func TestRunsViewClickSelectsRows(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	tv.click(10, 5) // run 2's second line
+	if tv.jobsRunID != 2 || tv.focus != paneRuns {
+		t.Fatalf("after a click on run 2: jobs of run %d, focus %d", tv.jobsRunID, tv.focus)
+	}
+	tv.click(10, 1) // the runs pane's title: -1/2 is 0 in Go, which mustn't select the first run
+	if tv.jobsRunID != 2 {
+		t.Errorf("a click on the runs' title selected run %d", tv.jobsRunID)
+	}
+	tv.click(10, 19) // rows: build 17, linux 18, mac 19, deploy 20
+	if tv.selectedJobName() != "build / mac" || tv.focus != paneJobs {
+		t.Errorf("after a click on mac: selected %q, focus %d", tv.selectedJobName(), tv.focus)
+	}
+	tv.click(10, 17) // the "build" group
+	if got := tv.selectedJobName(); got != "build / mac" {
+		t.Errorf("a click on a group selected %q", got)
+	}
+	tv.click(4, 18) // linux's ▸: the marker, 2 cells of indent, then ▸ at content column 3
+	if tv.selectedJobName() != "build / linux" || len(tv.rows) != 6 {
+		t.Errorf("after a click on linux's ▸: selected %q, %d rows, want 6", tv.selectedJobName(), len(tv.rows))
+	}
+	tv.click(10, 20) // step 2, "Run make"
+	if _, n := tv.selectedJobAndStep(); n != 2 {
+		t.Errorf("after a click on step 2: selected step %d", n)
+	}
+	tv.click(4, 18) // linux's ▾
+	if tv.selectedJobName() != "build / linux" || len(tv.rows) != 4 {
+		t.Errorf("after a click on linux's ▾: selected %q, %d rows, want 4", tv.selectedJobName(), len(tv.rows))
+	}
+	tv.click(10, 26) // under the last job
+	if got := tv.selectedJobName(); got != "build / linux" {
+		t.Errorf("a click under the jobs selected %q", got)
+	}
+}
+
+func TestRunsViewClickAfterScrolling(t *testing.T) {
+	api := newTestRunsAPI()
+	for id := int64(3); id <= 10; id++ {
+		run := testRuns()[0]
+		run.ID = id
+		api.runs["owner/repo"] = append(api.runs["owner/repo"], run)
+	}
+	tv := newTestView(t, api, 140, 30)
+	tv.press("G") // 6 runs fit in the pane, so it starts at the 5th
+	if tv.runList.offset != 4 {
+		t.Fatalf("runs offset = %d, want 4", tv.runList.offset)
+	}
+	tv.click(10, 2)
+	if tv.runList.index != 4 {
+		t.Errorf("a click on the first run shown selected run %d, want 4", tv.runList.index)
+	}
+	tv.click(10, 14) // the pane's 13th inner line, under the 6th run shown
+	if tv.runList.index != 4 {
+		t.Errorf("a click under the runs shown selected run %d", tv.runList.index)
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	for _, tc := range []struct {
 		jobs                  []job

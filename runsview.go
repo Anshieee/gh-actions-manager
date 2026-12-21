@@ -550,8 +550,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 }
 
-// handleClick focuses the pane clicked. A click closes the keys, and is ignored while the search input has the
-// keyboard.
+// handleClick focuses the pane clicked, and selects the run, job or step clicked, as the keys would. A click closes
+// the keys, and is ignored while the search input has the keyboard.
 func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	if m.Button != tea.MouseLeft {
 		return nil
@@ -564,12 +564,51 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 		v.help = false
 		return nil
 	}
-	p, _, _, ok := v.paneAt(m.X, m.Y)
+	p, col, row, ok := v.paneAt(m.X, m.Y)
 	if !ok {
 		return nil
 	}
 	v.setFocus(p)
+	if w, h := v.innerSize(p); col < 0 || col >= w || row < 0 || row >= h {
+		return nil // the border
+	}
+	switch p {
+	case paneRuns:
+		return v.clickRun(row)
+	case paneJobs:
+		return v.clickJob(col, row)
+	}
 	return nil
+}
+
+// clickRun selects the run drawn on a line of the runs pane, each run taking two.
+func (v *runsView) clickRun(row int) tea.Cmd {
+	i := v.runList.offset + row/2
+	if row/2 >= v.innerHeight(paneRuns)/2 || i >= len(v.runs) {
+		return nil
+	}
+	v.runList.index = i
+	v.clampRuns()
+	return v.runSelectionChanged()
+}
+
+// clickJob selects the job or step drawn on a line of the jobs pane. A click on a job's ▸ or ▾ also shows or hides
+// its steps.
+func (v *runsView) clickJob(col, row int) tea.Cmd {
+	i := v.jobList.offset + row
+	if i >= len(v.rows) || !v.rows[i].selectable() {
+		return nil
+	}
+	r := v.rows[i]
+	v.jobList.index = i
+	v.clampJobs()
+	// The toggle follows the marker and the indent (see jobLines).
+	if j := v.jobs[r.job]; r.step == nil && len(j.Steps) > 0 && (col == 1+2*r.depth || col == 2+2*r.depth) {
+		v.setExpanded(!v.expanded[j.ID])
+	}
+	cmd := v.jobSelectionChanged()
+	v.scrollToSelectedStep()
+	return cmd
 }
 
 func (v *runsView) setFocus(p pane) {
