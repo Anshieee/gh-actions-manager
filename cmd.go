@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"strings"
 	"sync"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/auth"
+	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/spf13/cobra"
 )
 
@@ -26,6 +30,8 @@ type app struct {
 	color          styler // for stdout
 	errColor       styler // for stderr
 	log            *logger
+	// interactive is set when stdin and stdout are a terminal, which the runs view needs.
+	interactive bool
 
 	verbose   int
 	repoArg   string
@@ -39,6 +45,7 @@ type app struct {
 	apiOnce sync.Once
 	api     githubAPI
 	apiErr  error
+	apiHost string // the GitHub host api is for
 }
 
 func newApp(stdout, stderr io.Writer, color, errColor bool) *app {
@@ -70,6 +77,7 @@ func (a *app) github() (githubAPI, error) {
 		if token == "" {
 			fmt.Fprintln(a.stderr, a.errColor.style(tokenNotProvidedMsg, yellow))
 		}
+		a.apiHost = host
 		a.api, a.apiErr = a.newAPI(token, host)
 	})
 	return a.api, a.apiErr
@@ -96,8 +104,9 @@ func (a *app) newRootCmd() *cobra.Command {
 	var rootOpts, updateOpts updateOptions
 	root := &cobra.Command{
 		Use:   "actions-manager",
-		Short: "Find and update outdated actions in GitHub Actions workflows",
-		Long: `Find and update outdated actions in GitHub Actions workflows, in a local clone or a remote repository.
+		Short: "Update outdated actions in GitHub Actions workflows, and browse workflow runs and their logs",
+		Long: `Find and update outdated actions in GitHub Actions workflows, in a local clone or a remote repository,
+and browse a repository's workflow runs, their jobs and logs.
 
 Without a command, update-actions runs.`,
 		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "gh actions-manager"},
@@ -157,8 +166,78 @@ WORKFLOW is a path to the workflow file, or its file name in .github/workflows.`
 		RunE:  func(*cobra.Command, []string) error { return a.runListWorkflows() },
 	}
 
-	root.AddCommand(updateCmd, listActionsCmd, listWorkflowsCmd)
+	var runsOpts runsOptions
+	runsCmd := &cobra.Command{
+		Use:   "runs",
+		Short: "Browse workflow runs, their jobs and logs",
+		Long: `Browse a repository's latest workflow runs, the jobs of a run and the log of a job, in a full-screen view
+that refreshes by itself. Press ? in the view for its keys.
+
+The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which GitHub repository it is.`,
+		Example: `  gh actions-manager runs
+  gh actions-manager runs --branch main --workflow ci.yml
+  gh actions-manager --repo cli/cli runs --status failure`,
+		Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error { return a.runRuns(runsOpts) },
+	}
+	runsFlags := runsCmd.Flags()
+	runsFlags.StringVarP(&runsOpts.filter.Branch, "branch", "b", "", "Show the runs of a branch")
+	runsFlags.StringVarP(&runsOpts.filter.Workflow, "workflow", "w", "",
+		"Show the runs of a workflow, by file name (ci.yml) or ID")
+	runsFlags.StringVarP(&runsOpts.filter.Event, "event", "e", "", "Show the runs triggered by an event, e.g. push")
+	runsFlags.StringVarP(&runsOpts.filter.Status, "status", "s", "",
+		"Show the runs with a status or conclusion, e.g. in_progress or failure")
+	runsFlags.StringVar(&runsOpts.filter.Actor, "actor", "", "Show the runs started by a user")
+	runsFlags.IntVarP(&runsOpts.limit, "limit", "L", 50, "Number of runs to show")
+	runsFlags.DurationVar(&runsOpts.interval, "interval", 30*time.Second, "Time between refreshes, 0 to turn them off")
+
+	root.AddCommand(updateCmd, listActionsCmd, listWorkflowsCmd, runsCmd)
 	return root
+}
+
+type runsOptions struct {
+	filter   runFilter
+	limit    int
+	interval time.Duration
+}
+
+func (a *app) runRuns(opts runsOptions) error {
+	if opts.limit < 1 {
+		return fmt.Errorf("--limit must be at least 1, got %d", opts.limit)
+	}
+	if opts.interval < 0 {
+		return fmt.Errorf("--interval can't be negative, got %s", opts.interval)
+	}
+	if !a.interactive {
+		return errors.New("the runs view needs a terminal; in scripts, use gh run list and gh run view")
+	}
+	gh, err := a.github()
+	if err != nil {
+		return err
+	}
+	repo, err := githubRepoName(a.repoArg, a.apiHost)
+	if err != nil {
+		return err
+	}
+	if err := gh.CheckRepo(repo); errors.Is(err, errNotFound) {
+		return fmt.Errorf("repository %s not found, or the token can't access it", repo)
+	} else if err != nil {
+		return err
+	}
+	// The API takes a workflow's file name, not its path.
+	opts.filter.Workflow = path.Base(strings.ReplaceAll(opts.filter.Workflow, "\\", "/"))
+	if opts.filter.Workflow == "." {
+		opts.filter.Workflow = ""
+	}
+	view := newRunsView(gh, repo, runsViewOptions{
+		filter:   opts.filter,
+		limit:    opts.limit,
+		interval: opts.interval,
+		debounce: 150 * time.Millisecond,
+		openURL:  browser.New("", io.Discard, io.Discard).Browse,
+	})
+	_, err = tea.NewProgram(view).Run()
+	return err
 }
 
 func (a *app) openRepo() (repository, error) {

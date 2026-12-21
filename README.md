@@ -1,7 +1,8 @@
 # gh actions-manager
 
 A [GitHub CLI](https://cli.github.com/) extension that finds outdated actions in your GitHub Actions workflow files and
-updates them. It works with both local repository clones and remote GitHub repositories.
+updates them, and lets you browse workflow runs, their jobs and logs in your terminal. It works with both local
+repository clones and remote GitHub repositories.
 
 > [!NOTE]
 > From v2.0.0 on, this extension is written in Go. Up to v1.2.5 it was the `github-actions-cli` Python package, which
@@ -95,6 +96,8 @@ requests per hour.
 
 Updating a **remote** repository commits to it, so the token needs push access to that repository.
 
+The `runs` view uses the same token to read the runs, jobs and logs of a repository.
+
 ## Commands
 
 ### `update-actions` (default)
@@ -127,6 +130,58 @@ Flags:
       --commit-msg string   Commit message, only used for remote repos (default "chore(ci):update actions")
   -h, --help                help for update-actions
   -u, --update              Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
+```
+
+### `runs`
+
+Browse a repository's latest workflow runs, the jobs of a run and the log of a job, in a full-screen view modeled on
+the [GitHub Actions Manager](https://plugins.jetbrains.com/plugin/19347-github-actions-manager) plugin for JetBrains
+IDEs.
+
+```shell
+gh actions-manager runs
+gh actions-manager runs --branch main --workflow ci.yml
+gh actions-manager --repo OWNER/REPO runs --status failure
+```
+
+- The runs are listed newest first, with the jobs of the selected run under them and the log of the selected job
+  beside them (under them in a narrow terminal). Jobs named `group / job`, as reusable workflows name theirs, are
+  grouped.
+- The log is split into the job's steps, with GitHub's errors, warnings and commands in color.
+- A failed run opens on its first failed job, scrolled to its first error.
+- The view refreshes every 30 seconds (`--interval`). GitHub only provides the log of a job once it has completed:
+  until then, its steps and their status are shown.
+- In a local clone, the repository is the one its git remotes point to: the one `gh repo set-default` chose, else
+  `upstream`, `github` or `origin`.
+
+| Keys                        | Action                                                                 |
+|-----------------------------|------------------------------------------------------------------------|
+| `tab`, `shift+tab`          | Next, previous pane                                                    |
+| `↑` `↓` (`k` `j`)           | Select a run or a job, scroll the log                                  |
+| `enter`                     | Go to the jobs, then to the log                                        |
+| `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |
+| `[` `]`                     | Previous, next step of the log                                         |
+| `e` `E`                     | Next, previous error of the log                                        |
+| `/`, `n` `N`, `esc`         | Search the log, next, previous match, clear the search                 |
+| `t`, `w`                    | Show the time of each log line, wrap long lines                        |
+| `o`                         | Open the run, job or step in the browser                               |
+| `z`                         | Zoom the pane in and out                                               |
+| `r`                         | Refresh now                                                            |
+| `?`                         | Show the keys                                                          |
+| `q`                         | Quit                                                                   |
+
+```text
+Usage:
+  gh actions-manager runs [flags]
+
+Flags:
+      --actor string        Show the runs started by a user
+  -b, --branch string       Show the runs of a branch
+  -e, --event string        Show the runs triggered by an event, e.g. push
+      --interval duration   Time between refreshes, 0 to turn them off (default 30s)
+  -L, --limit int           Number of runs to show (default 50)
+  -s, --status string       Show the runs with a status or conclusion, e.g. in_progress or failure
+  -w, --workflow string     Show the runs of a workflow, by file name (ci.yml) or ID
 ```
 
 ### `list-workflows`
@@ -172,6 +227,7 @@ Available Commands:
   help           Help about any command
   list-actions   List actions in a workflow
   list-workflows List workflows in repository
+  runs           Browse workflow runs, their jobs and logs
   update-actions Show actions that have updates in repository workflows, and optionally update them
 
 Flags:

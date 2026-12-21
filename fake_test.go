@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +33,10 @@ type fakeAPI struct {
 	releases map[string]release           // repo -> latest release
 	commits  map[string]commit            // repo@ref -> commit
 	files    map[string]map[string]string // repo -> path -> content
+	runs     map[string][]workflowRun     // repo -> runs, newest first
+	jobs     map[int64][]job              // run ID -> jobs
+	logs     map[int64]string             // job ID -> raw log
+	filters  []runFilter                  // the filter of each ListRuns call
 	err      error                        // returned by every call when set
 	calls    map[string]int               // method name -> number of calls
 	puts     []filePut
@@ -45,6 +51,9 @@ func newFakeAPI() *fakeAPI {
 		releases: map[string]release{},
 		commits:  map[string]commit{},
 		files:    map[string]map[string]string{},
+		runs:     map[string][]workflowRun{},
+		jobs:     map[int64][]job{},
+		logs:     map[int64]string{},
 		calls:    map[string]int{},
 	}
 }
@@ -146,6 +155,46 @@ func (f *fakeAPI) PutFile(repo, path, message string, content []byte, sha string
 	f.puts = append(f.puts, filePut{repo, path, message, string(content), sha})
 	f.files[repo][path] = string(content)
 	return nil
+}
+
+func (f *fakeAPI) ListRuns(repo string, filter runFilter, limit int) ([]workflowRun, error) {
+	if err := f.record("ListRuns"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.filters = append(f.filters, filter)
+	runs, ok := f.runs[repo]
+	if !ok {
+		return nil, fmt.Errorf("repo %s: %w", repo, errNotFound)
+	}
+	return runs[:min(len(runs), limit)], nil
+}
+
+func (f *fakeAPI) ListJobs(repo string, runID int64) ([]job, error) {
+	if err := f.record("ListJobs"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	jobs, ok := f.jobs[runID]
+	if !ok {
+		return nil, fmt.Errorf("run %d: %w", runID, errNotFound)
+	}
+	return jobs, nil
+}
+
+func (f *fakeAPI) JobLog(repo string, jobID int64) (io.ReadCloser, error) {
+	if err := f.record("JobLog"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	log, ok := f.logs[jobID]
+	if !ok {
+		return nil, fmt.Errorf("log of job %d: %w", jobID, errNotFound)
+	}
+	return io.NopCloser(strings.NewReader(log)), nil
 }
 
 // newLocalRepo creates a git repository with .github/workflows/ci.yml containing sampleWorkflow.

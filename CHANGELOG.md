@@ -1,3 +1,11 @@
+## Unreleased
+
+### 🚀 Features
+
+- `runs` command: browse a repository's workflow runs, their jobs and logs in a full-screen view that refreshes by
+  itself, as in the GitHub Actions Manager plugin for JetBrains IDEs. Logs are split into steps and can be searched,
+  and a failed run opens on its first error
+
 ## v2.1.0
 
 ### ⚠️ Breaking Changes

@@ -295,3 +295,21 @@ func TestVersion(t *testing.T) {
 		t.Errorf("got %q, %v; want %q", res.stdout, res.err, want)
 	}
 }
+
+func TestRunsNeedsATerminal(t *testing.T) {
+	res := runCmd(t, newTestRunsAPI(), "token", "--repo", "owner/repo", "runs")
+	if res.err == nil || !strings.Contains(res.err.Error(), "needs a terminal") {
+		t.Errorf("err = %v, want an error about the terminal", res.err)
+	}
+	if res.apiCreated {
+		t.Error("no request should be made")
+	}
+}
+
+func TestRunsFlagErrors(t *testing.T) {
+	for _, args := range [][]string{{"runs", "--limit", "0"}, {"runs", "--interval", "-1s"}} {
+		if res := runCmd(t, newTestRunsAPI(), "token", args...); res.err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+}

@@ -1,0 +1,463 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func testRuns() []workflowRun {
+	return []workflowRun{
+		{ID: 1, Name: "CI", DisplayTitle: "Fix the flaky test\n\nwith details", RunNumber: 12, RunAttempt: 1,
+			Event: "push", Status: "completed", Conclusion: "failure", HeadBranch: "main",
+			HTMLURL: "https://github.com/owner/repo/actions/runs/1", RunStartedAt: at("10:00:00"),
+			UpdatedAt: at("10:00:11"), Actor: user{Login: "octocat"}},
+		{ID: 2, Name: "CI", DisplayTitle: "Add a feature", RunNumber: 11, Event: "pull_request",
+			Status: "in_progress", HeadBranch: "feature", HTMLURL: "https://github.com/owner/repo/actions/runs/2",
+			RunStartedAt: at("10:04:00"), UpdatedAt: at("10:04:30")},
+	}
+}
+
+func lintJob() job {
+	return job{ID: 6, RunID: 1, Name: "lint", Status: "completed", Conclusion: "success",
+		HTMLURL: "https://github.com/owner/repo/actions/runs/1/job/6", StartedAt: at("10:00:00"), CompletedAt: at("10:00:30"),
+		Steps: []step{{Number: 1, Name: "Run golangci-lint", Status: "completed", Conclusion: "success",
+			StartedAt: at("10:00:00"), CompletedAt: at("10:00:30")}}}
+}
+
+func runningJobs() []job {
+	return []job{
+		{ID: 8, RunID: 2, Name: "build / linux", Status: "in_progress", StartedAt: at("10:04:00"),
+			HTMLURL: "https://github.com/owner/repo/actions/runs/2/job/8",
+			Steps: []step{
+				{Number: 1, Name: "Set up job", Status: "completed", Conclusion: "success",
+					StartedAt: at("10:04:00"), CompletedAt: at("10:04:05")},
+				{Number: 2, Name: "Run make", Status: "in_progress", StartedAt: at("10:04:05")},
+			}},
+		{ID: 9, RunID: 2, Name: "build / mac", Status: "queued"},
+		{ID: 10, RunID: 2, Name: "deploy", Status: "queued"},
+	}
+}
+
+func newTestRunsAPI() *fakeAPI {
+	api := newFakeAPI()
+	api.runs["owner/repo"] = testRuns()
+	failedJob := testJob()
+	failedJob.RunID = 1
+	api.jobs[1] = []job{lintJob(), failedJob}
+	api.jobs[2] = runningJobs()
+	api.logs[6] = "2026-12-19T10:00:01.0000000Z lint ok\n"
+	api.logs[7] = testLog
+	return api
+}
+
+type testView struct {
+	*runsView
+	t      *testing.T
+	opened []string
+	quit   bool
+}
+
+func newTestView(t *testing.T, api *fakeAPI, width, height int) *testView {
+	t.Helper()
+	tv := &testView{t: t}
+	tv.runsView = newRunsView(api, "owner/repo", runsViewOptions{
+		limit:   50,
+		openURL: func(url string) error { tv.opened = append(tv.opened, url); return nil },
+	})
+	tv.now = func() time.Time { return at("10:05:00") }
+	tv.loc = time.UTC
+	tv.send(tea.WindowSizeMsg{Width: width, Height: height})
+	tv.run(tv.Init())
+	return tv
+}
+
+// run executes cmd, and the commands that the messages it produces lead to, as Bubble Tea would.
+func (tv *testView) run(cmd tea.Cmd) {
+	tv.t.Helper()
+	for queue := []tea.Cmd{cmd}; len(queue) > 0; queue = queue[1:] {
+		if queue[0] == nil {
+			continue
+		}
+		switch msg := queue[0]().(type) {
+		case nil:
+		case tea.BatchMsg:
+			queue = append(queue, msg...)
+		case tea.QuitMsg:
+			tv.quit = true
+		default:
+			_, next := tv.Update(msg)
+			queue = append(queue, next)
+		}
+	}
+}
+
+func (tv *testView) send(msg tea.Msg) {
+	tv.t.Helper()
+	_, cmd := tv.Update(msg)
+	tv.run(cmd)
+}
+
+func keyMsg(key string) tea.KeyPressMsg {
+	codes := map[string]rune{
+		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight, "enter": tea.KeyEnter,
+		"tab": tea.KeyTab, "esc": tea.KeyEscape, "space": tea.KeySpace, "pgdown": tea.KeyPgDown,
+	}
+	if code, ok := codes[key]; ok {
+		return tea.KeyPressMsg{Code: code}
+	}
+	r := []rune(key)[0]
+	return tea.KeyPressMsg{Code: r, Text: key}
+}
+
+func (tv *testView) press(keys ...string) {
+	tv.t.Helper()
+	for _, k := range keys {
+		tv.send(keyMsg(k))
+	}
+}
+
+func (tv *testView) typeText(text string) {
+	tv.t.Helper()
+	for _, r := range text {
+		tv.send(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+// screen renders the view and checks that it fills the window exactly.
+func (tv *testView) screen() string {
+	tv.t.Helper()
+	out := tv.render()
+	lines := strings.Split(out, "\n")
+	if len(lines) != tv.height {
+		tv.t.Errorf("rendered %d lines, want %d", len(lines), tv.height)
+	}
+	for i, line := range lines {
+		if w := ansi.StringWidth(line); w != tv.width {
+			tv.t.Errorf("line %d is %d cells wide, want %d: %q", i, w, tv.width, ansi.Strip(line))
+		}
+	}
+	return ansi.Strip(out)
+}
+
+func (tv *testView) selectedJobName() string {
+	j, _ := tv.selectedJob()
+	return j.Name
+}
+
+func TestRunsViewShowsWhyTheLatestRunFailed(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	if tv.jobsRunID != 1 {
+		t.Fatalf("jobs of run %d shown, want the first run's", tv.jobsRunID)
+	}
+	if got := tv.selectedJobName(); got != "test" {
+		t.Errorf("selected job %q, want the failed one", got)
+	}
+	if tv.log == nil || len(tv.errorLines) != 1 {
+		t.Fatalf("log = %v, error lines = %v", tv.log, tv.errorLines)
+	}
+	screen := tv.screen()
+	for _, want := range []string{
+		"owner/repo", "Runs · 2", "✗ Fix the flaky test", "CI #12 · main · push · octocat · 5m ago · 11s",
+		"● Add a feature", "Jobs · CI #12", "✓ lint", "✗ test", "Log · test",
+		"── 3. Run go test ./... · failed · 5s", "--- FAIL: TestX", "Error: Process completed with exit code 1.",
+	} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("screen lacks %q:\n%s", want, screen)
+		}
+	}
+	if strings.Contains(screen, "with details") {
+		t.Error("only the first line of a run's title should be shown")
+	}
+}
+
+func TestRunsViewFollowsTheSelection(t *testing.T) {
+	api := newTestRunsAPI()
+	tv := newTestView(t, api, 140, 30)
+	tv.press("down")
+	if tv.jobsRunID != 2 || len(tv.jobs) != 3 {
+		t.Fatalf("after down: jobs of run %d: %v", tv.jobsRunID, tv.jobs)
+	}
+	// The running job is selected, and has no log yet: its steps are shown instead.
+	if got := tv.selectedJobName(); got != "build / linux" {
+		t.Errorf("selected job %q, want the running one", got)
+	}
+	if api.callCount("JobLog") != 1 {
+		t.Errorf("JobLog called %d times, want once (not for a running job)", api.callCount("JobLog"))
+	}
+	screen := tv.screen()
+	for _, want := range []string{"── 2. Run make · in progress · 55s", "GitHub provides the log of a job once it has completed",
+		"build", "● linux", "○ mac", "○ deploy"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("screen lacks %q:\n%s", want, screen)
+		}
+	}
+
+	// Back to the first run: it has completed, so its cached jobs and log are shown without a request.
+	tv.press("up")
+	if api.callCount("ListJobs") != 2 || api.callCount("JobLog") != 1 || tv.selectedJobName() != "test" {
+		t.Errorf("ListJobs %d, JobLog %d calls, selected %q", api.callCount("ListJobs"), api.callCount("JobLog"),
+			tv.selectedJobName())
+	}
+}
+
+func TestRunsViewJobsTree(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	tv.press("down", "tab")
+	var rows []string
+	for _, r := range tv.rows {
+		rows = append(rows, fmt.Sprintf("%d:%s:%s", r.depth, r.label, r.status))
+	}
+	want := "0:build:in_progress 1:linux:in_progress 1:mac:queued 0:deploy:queued"
+	if got := strings.Join(rows, " "); got != want {
+		t.Errorf("rows = %s, want %s", got, want)
+	}
+	// The group row is skipped.
+	tv.press("up")
+	if got := tv.selectedJobName(); got != "build / linux" {
+		t.Errorf("up from the first job selected %q", got)
+	}
+	tv.press("down", "down", "up", "up")
+	if got := tv.selectedJobName(); got != "build / linux" {
+		t.Errorf("selected %q", got)
+	}
+
+	// Expanding the job lists its steps; selecting a step scrolls the log to it.
+	tv.press("right")
+	if len(tv.rows) != 6 {
+		t.Fatalf("after expanding: %d rows, want 6", len(tv.rows))
+	}
+	tv.press("down", "down")
+	if _, n := tv.selectedJobAndStep(); n != 2 {
+		t.Errorf("selected step %d, want 2", n)
+	}
+	if top, line := tv.lineAtTop(), tv.stepLines[2]; line < top || line >= top+tv.logView.Height() {
+		t.Errorf("log at line %d, want step 2's title at %d visible", top, line)
+	}
+	tv.press("left")
+	if len(tv.rows) != 4 || tv.selectedJobName() != "build / linux" {
+		t.Errorf("after collapsing: %d rows, selected %q", len(tv.rows), tv.selectedJobName())
+	}
+}
+
+func TestRunsViewRefresh(t *testing.T) {
+	api := newTestRunsAPI()
+	tv := newTestView(t, api, 140, 30)
+	tv.press("down")
+	if tv.log != nil {
+		t.Fatal("a running job should have no log")
+	}
+
+	// The run completes: a refresh reloads its jobs, and the now completed job's log.
+	runs := testRuns()
+	runs[1].Status, runs[1].Conclusion, runs[1].UpdatedAt = "completed", "success", at("10:06:00")
+	api.runs["owner/repo"] = runs
+	jobs := runningJobs()
+	for i := range jobs {
+		jobs[i].Status, jobs[i].Conclusion, jobs[i].CompletedAt = "completed", "success", at("10:06:00")
+	}
+	api.jobs[2] = jobs
+	api.logs[8] = "2026-12-19T10:04:06.0000000Z built\n"
+	tv.send(refreshTickMsg{})
+	if tv.log == nil || tv.selectedJobName() != "build / linux" {
+		t.Fatalf("after the refresh: log %v, selected %q", tv.log, tv.selectedJobName())
+	}
+	if !strings.Contains(tv.screen(), "built") {
+		t.Error("the log of the completed job should be shown")
+	}
+
+	// Nothing changed: another refresh reloads the runs only.
+	listJobs, jobLog := api.callCount("ListJobs"), api.callCount("JobLog")
+	tv.send(refreshTickMsg{})
+	if api.callCount("ListJobs") != listJobs || api.callCount("JobLog") != jobLog {
+		t.Errorf("a refresh with nothing new reloaded the jobs or the log")
+	}
+}
+
+func TestRunsViewIgnoresStaleResponses(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	// The jobs of run 2 arrive while run 1 is selected: cached, not shown.
+	tv.send(jobsMsg{runID: 2, jobs: runningJobs(), updated: at("10:04:30")})
+	if tv.jobsRunID != 1 || len(tv.jobs) != 2 {
+		t.Errorf("jobs of run %d shown", tv.jobsRunID)
+	}
+	if _, ok := tv.jobsCache[2]; !ok {
+		t.Error("the response should be cached")
+	}
+	// A log for another job doesn't replace the one shown.
+	tv.send(logMsg{job: lintJob(), log: &jobLog{}})
+	if tv.logJob.ID != 7 || len(tv.log.steps) != 5 {
+		t.Errorf("log of job %d shown", tv.logJob.ID)
+	}
+}
+
+func TestRunsViewDebounce(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	tv.debounce = time.Second
+	_, cmd := tv.Update(keyMsg("down"))
+	if cmd == nil || !tv.jobsLoading {
+		t.Fatal("moving to an uncached run should schedule loading its jobs")
+	}
+	seq := tv.seq[paneRuns]
+	tv.Update(keyMsg("up"))
+	// The load scheduled for run 2 fires after the selection moved back: dropped.
+	if _, cmd := tv.Update(loadMsg{pane: paneRuns, seq: seq, load: func() tea.Cmd { return tea.Quit }}); cmd != nil {
+		t.Error("a load for an old selection should be dropped")
+	}
+	if _, cmd := tv.Update(loadMsg{pane: paneRuns, seq: tv.seq[paneRuns], load: func() tea.Cmd { return tea.Quit }}); cmd == nil {
+		t.Error("a load for the current selection should run")
+	}
+}
+
+func TestRunsViewLogNavigation(t *testing.T) {
+	api := newTestRunsAPI()
+	var log strings.Builder
+	log.WriteString(testLog + "\n")
+	for i := range 100 {
+		fmt.Fprintf(&log, "2026-12-19T10:00:10.6000000Z cleanup line %d\n", i)
+	}
+	api.logs[7] = log.String()
+	tv := newTestView(t, api, 140, 20)
+	tv.press("tab", "tab")
+	if tv.focus != paneLog {
+		t.Fatalf("focus = %d", tv.focus)
+	}
+
+	tv.press("g", "]", "]")
+	if got := tv.lineAtTop(); got != tv.stepLines[3] {
+		t.Errorf("two steps down from step 1: at line %d, want step 3's title at %d", got, tv.stepLines[3])
+	}
+	tv.press("[")
+	if got := tv.lineAtTop(); got != tv.stepLines[2] {
+		t.Errorf("a step up: at line %d, want step 2's title at %d", got, tv.stepLines[2])
+	}
+
+	tv.press("G", "e")
+	if tv.status != "Error 1 of 1" || tv.lineAtTop() > tv.errorLines[0] {
+		t.Errorf("next error: status %q, top %d, error at %d", tv.status, tv.lineAtTop(), tv.errorLines[0])
+	}
+
+	tv.press("/")
+	tv.typeText("cleanup LINE 9")
+	tv.press("enter")
+	if len(tv.matches) != 11 || tv.status != "Match 1 of 11" {
+		t.Fatalf("search: %d matches, status %q", len(tv.matches), tv.status)
+	}
+	tv.press("n", "n", "N")
+	if tv.status != "Match 2 of 11" {
+		t.Errorf("after n n N: %q", tv.status)
+	}
+	if !strings.Contains(tv.logView.GetContent(), highlightOn+"cleanup line 9"+highlightOff) {
+		t.Error("matches should be highlighted")
+	}
+	if !strings.Contains(tv.screen(), "/cleanup LINE 9 (11)") {
+		t.Error("the log pane's title should show the search")
+	}
+	tv.press("esc")
+	if tv.query != "" || strings.Contains(tv.logView.GetContent(), highlightOn) {
+		t.Error("esc should clear the search")
+	}
+
+	tv.press("t")
+	if !strings.Contains(ansi.Strip(tv.logView.GetContent()), "10:00:09 --- FAIL: TestX") {
+		t.Error("t should show the time of each line")
+	}
+}
+
+func TestRunsViewOpen(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	tv.press("o", "tab", "right", "down", "o")
+	want := []string{"https://github.com/owner/repo/actions/runs/1",
+		"https://github.com/owner/repo/actions/runs/1/job/7#step:1:1"}
+	if strings.Join(tv.opened, " ") != strings.Join(want, " ") {
+		t.Errorf("opened %q, want %q", tv.opened, want)
+	}
+}
+
+func TestRunsViewExpiredLog(t *testing.T) {
+	api := newTestRunsAPI()
+	delete(api.logs, 7)
+	tv := newTestView(t, api, 140, 30)
+	if !strings.Contains(tv.screen(), "GitHub has no log for this job") {
+		t.Errorf("screen:\n%s", tv.screen())
+	}
+	// r retries.
+	api.logs[7] = testLog
+	tv.press("r")
+	if tv.log == nil {
+		t.Error("r should load the log again")
+	}
+}
+
+func TestRunsViewErrors(t *testing.T) {
+	api := newTestRunsAPI()
+	api.err = fmt.Errorf("HTTP 403: API rate limit exceeded")
+	tv := newTestView(t, api, 100, 20)
+	screen := tv.screen()
+	if !strings.Contains(screen, "Can't load the runs: HTTP 403: API rate limit exceeded") {
+		t.Errorf("screen:\n%s", screen)
+	}
+}
+
+func TestRunsViewLayouts(t *testing.T) {
+	for _, size := range [][2]int{{140, 40}, {80, 30}, {60, 8}, {200, 60}, {20, 5}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			tv := newTestView(t, newTestRunsAPI(), size[0], size[1])
+			tv.screen()
+			tv.press("z")
+			tv.screen()
+			tv.press("z", "?")
+			tv.screen()
+		})
+	}
+	tv := newTestView(t, newTestRunsAPI(), 140, 40)
+	tv.press("tab", "tab", "z")
+	if l := tv.layout(); l.log.w != 140 || l.runs.h != 0 {
+		t.Errorf("zoomed log layout = %+v", l)
+	}
+	tv.press("q")
+	if !tv.quit {
+		t.Error("q should quit")
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	for _, tc := range []struct {
+		jobs                  []job
+		wantStatus, wantConcl string
+	}{
+		{[]job{{Status: "completed", Conclusion: "success"}, {Status: "in_progress"}}, "in_progress", ""},
+		{[]job{{Status: "completed", Conclusion: "success"}, {Status: "queued"}}, "queued", ""},
+		{[]job{{Status: "completed", Conclusion: "success"}, {Status: "completed", Conclusion: "failure"}}, "completed", "failure"},
+		{[]job{{Status: "completed", Conclusion: "skipped"}, {Status: "completed", Conclusion: "success"}}, "completed", "success"},
+		{[]job{{Status: "completed", Conclusion: "skipped"}}, "completed", "skipped"},
+	} {
+		if status, concl := summarize(tc.jobs); status != tc.wantStatus || concl != tc.wantConcl {
+			t.Errorf("summarize(%v) = %s %s, want %s %s", tc.jobs, status, concl, tc.wantStatus, tc.wantConcl)
+		}
+	}
+}
+
+func TestFormatting(t *testing.T) {
+	now := at("12:00:00")
+	for _, tc := range []struct{ got, want string }{
+		{formatDuration(45 * time.Second), "45s"},
+		{formatDuration(125 * time.Second), "2m 5s"},
+		{formatDuration(63 * time.Minute), "1h 3m"},
+		{elapsed(time.Time{}, now, now), ""},
+		{elapsed(at("11:59:00"), time.Time{}, now), "1m 0s"},
+		{timeAgo(at("11:59:30"), now), "just now"},
+		{timeAgo(at("10:00:00"), now), "2h ago"},
+		{timeAgo(now.AddDate(0, 0, -3), now), "3d ago"},
+		{timeAgo(now.AddDate(0, -2, 0), now), "Oct 19"},
+		{timeAgo(now.AddDate(-1, 0, 0), now), "Dec 19, 2025"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("got %q, want %q", tc.got, tc.want)
+		}
+	}
+}

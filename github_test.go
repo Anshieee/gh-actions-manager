@@ -235,3 +235,109 @@ func TestEscapePath(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestRESTListRuns(t *testing.T) {
+	var queries []string
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/workflows/ci.yml/runs" {
+			notFoundHandler(w, r)
+			return
+		}
+		queries = append(queries, r.URL.RawQuery)
+		page := r.URL.Query().Get("page")
+		var runs []map[string]any
+		for i := range 2 {
+			runs = append(runs, map[string]any{"id": len(page)*10 + i, "status": "completed", "conclusion": nil,
+				"run_started_at": "2026-12-19T10:00:00Z", "actor": map[string]any{"login": "octocat"}})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs})
+	})
+	runs, err := a.ListRuns("owner/repo", runFilter{Workflow: "ci.yml", Branch: "main", Status: "failure"}, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].Actor.Login != "octocat" || runs[0].Conclusion != "" ||
+		!runs[0].RunStartedAt.Equal(at("10:00:00")) {
+		t.Errorf("runs = %+v", runs)
+	}
+	// A page with fewer runs than asked for is the last one.
+	if want := []string{"branch=main&page=1&per_page=3&status=failure"}; !slices.Equal(queries, want) {
+		t.Errorf("queries = %q, want %q", queries, want)
+	}
+
+	if _, err := a.ListRuns("owner/other", runFilter{}, 10); !errors.Is(err, errNotFound) {
+		t.Errorf("unknown repo: err = %v, want errNotFound", err)
+	}
+}
+
+func TestRESTListRunsPages(t *testing.T) {
+	var pages []string
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		pages = append(pages, r.URL.Query().Get("page"))
+		runs := make([]map[string]any, 100)
+		for i := range runs {
+			runs[i] = map[string]any{"id": i}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs})
+	})
+	runs, err := a.ListRuns("owner/repo", runFilter{}, 150)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 150 || !slices.Equal(pages, []string{"1", "2"}) {
+		t.Errorf("got %d runs from pages %v, want 150 from pages 1 and 2", len(runs), pages)
+	}
+}
+
+func TestRESTListJobs(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/jobs" || r.URL.Query().Get("filter") != "latest" {
+			notFoundHandler(w, r)
+			return
+		}
+		jobs := []map[string]any{{"id": 1, "name": "build", "steps": []map[string]any{{"number": 1, "name": "Set up job"}}}}
+		if r.URL.Query().Get("page") == "2" {
+			jobs = []map[string]any{{"id": 2, "name": "test", "completed_at": nil}}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 2, "jobs": jobs})
+	})
+	jobs, err := a.ListJobs("owner/repo", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 || jobs[0].Steps[0].Name != "Set up job" || jobs[1].Name != "test" || !jobs[1].CompletedAt.IsZero() {
+		t.Errorf("jobs = %+v", jobs)
+	}
+}
+
+func TestRESTJobLogFollowsRedirectWithoutToken(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/repos/owner/repo/actions/jobs/7/logs":
+			if r.Header.Get("Authorization") == "" {
+				t.Error("the API request should carry the token")
+			}
+			http.Redirect(w, r, "https://logs.blob.example.com/job-7.txt?sig=abc", http.StatusFound)
+		case r.URL.Path == "/job-7.txt":
+			if auth := r.Header.Get("Authorization"); auth != "" {
+				t.Errorf("the token was sent to the storage host: %q", auth)
+			}
+			_, _ = io.WriteString(w, "2026-12-19T10:00:00.0000000Z hello\n")
+		default:
+			notFoundHandler(w, r)
+		}
+	})
+	body, err := a.JobLog("owner/repo", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	content, err := io.ReadAll(body)
+	if err != nil || !strings.Contains(string(content), "hello") {
+		t.Errorf("log = %q, %v", content, err)
+	}
+
+	if _, err := a.JobLog("owner/repo", 8); !errors.Is(err, errNotFound) {
+		t.Errorf("missing log: err = %v, want errNotFound", err)
+	}
+}

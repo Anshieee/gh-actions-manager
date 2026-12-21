@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,33 +43,52 @@ type githubAPI interface {
 	GetFile(repo, path string) (content []byte, sha string, err error)
 	// PutFile commits new content for an existing file to the default branch.
 	PutFile(repo, path, message string, content []byte, sha string) error
+	// ListRuns returns up to limit of the latest workflow runs, newest first.
+	ListRuns(repo string, filter runFilter, limit int) ([]workflowRun, error)
+	// ListJobs returns the jobs of the latest attempt of a workflow run.
+	ListJobs(repo string, runID int64) ([]job, error)
+	// JobLog returns the plain-text log of a job. It wraps errNotFound when GitHub has no log for the job: it has
+	// not completed yet, or its log has expired.
+	JobLog(repo string, jobID int64) (io.ReadCloser, error)
 }
 
 // restClient is implemented by go-gh's *api.RESTClient and by anonymousClient.
 type restClient interface {
 	Do(method, path string, body io.Reader, response any) error
+	// Request returns the response of a successful request, whose body the caller closes, and an *api.HTTPError
+	// for any other status.
+	Request(method, path string, body io.Reader) (*http.Response, error)
 }
 
 type restAPI struct {
 	client restClient
+	// logClient downloads job logs, which can take longer than requestTimeout. Defaults to client.
+	logClient restClient
 }
 
-const requestTimeout = 30 * time.Second
+const (
+	requestTimeout = 30 * time.Second
+	logTimeout     = 5 * time.Minute
+)
 
 // newGitHubAPI returns an API client for host. Without a token it falls back to unauthenticated requests to
 // github.com, which work for public repositories but are heavily rate limited.
 func newGitHubAPI(token, host string) (githubAPI, error) {
 	if token == "" {
-		return &restAPI{client: anonymousClient{
-			http:    &http.Client{Timeout: requestTimeout},
-			baseURL: "https://api.github.com/",
-		}}, nil
+		anonymous := func(timeout time.Duration) restClient {
+			return anonymousClient{http: &http.Client{Timeout: timeout}, baseURL: "https://api.github.com/"}
+		}
+		return &restAPI{client: anonymous(requestTimeout), logClient: anonymous(logTimeout)}, nil
 	}
 	client, err := api.NewRESTClient(api.ClientOptions{Host: host, AuthToken: token, Timeout: requestTimeout})
 	if err != nil {
 		return nil, err
 	}
-	return &restAPI{client: client}, nil
+	logClient, err := api.NewRESTClient(api.ClientOptions{Host: host, AuthToken: token, Timeout: logTimeout})
+	if err != nil {
+		return nil, err
+	}
+	return &restAPI{client: client, logClient: logClient}, nil
 }
 
 func (r *restAPI) CheckRepo(repo string) error {
@@ -156,6 +176,137 @@ func (r *restAPI) PutFile(repo, path, message string, content []byte, sha string
 	return r.client.Do(http.MethodPut, repoPath(repo)+"/contents/"+escapePath(path), bytes.NewReader(body), nil)
 }
 
+// user is a GitHub account, as embedded in other API objects.
+type user struct {
+	Login string `json:"login"`
+}
+
+// workflowRun is a run of a workflow. Conclusion is empty until the run has completed.
+type workflowRun struct {
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`          // the workflow's name
+	DisplayTitle string    `json:"display_title"` // the commit message's first line, or the pull request's title
+	RunNumber    int       `json:"run_number"`
+	RunAttempt   int       `json:"run_attempt"`
+	Event        string    `json:"event"`
+	Status       string    `json:"status"`
+	Conclusion   string    `json:"conclusion"`
+	HeadBranch   string    `json:"head_branch"`
+	HeadSHA      string    `json:"head_sha"`
+	Path         string    `json:"path"`
+	HTMLURL      string    `json:"html_url"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	RunStartedAt time.Time `json:"run_started_at"`
+	Actor        user      `json:"actor"`
+}
+
+// job is a job of a workflow run. Conclusion is empty and CompletedAt zero until the job has completed.
+type job struct {
+	ID          int64     `json:"id"`
+	RunID       int64     `json:"run_id"`
+	RunAttempt  int       `json:"run_attempt"`
+	Name        string    `json:"name"`
+	Status      string    `json:"status"`
+	Conclusion  string    `json:"conclusion"`
+	StartedAt   time.Time `json:"started_at"`
+	CompletedAt time.Time `json:"completed_at"`
+	HTMLURL     string    `json:"html_url"`
+	RunnerName  string    `json:"runner_name"`
+	Labels      []string  `json:"labels"`
+	Steps       []step    `json:"steps"`
+}
+
+// step is a step of a job, numbered from 1.
+type step struct {
+	Number      int       `json:"number"`
+	Name        string    `json:"name"`
+	Status      string    `json:"status"`
+	Conclusion  string    `json:"conclusion"`
+	StartedAt   time.Time `json:"started_at"`
+	CompletedAt time.Time `json:"completed_at"`
+}
+
+// runFilter narrows the workflow runs listed. Empty fields don't filter.
+type runFilter struct {
+	Branch string
+	Event  string
+	// Status is a run status (queued, in_progress, completed...) or conclusion (success, failure...).
+	Status string
+	Actor  string
+	// Workflow is a workflow's file name (ci.yml) or ID.
+	Workflow string
+}
+
+const maxPerPage = 100
+
+func (r *restAPI) ListRuns(repo string, filter runFilter, limit int) ([]workflowRun, error) {
+	p := repoPath(repo) + "/actions/runs"
+	if filter.Workflow != "" {
+		p = repoPath(repo) + "/actions/workflows/" + url.PathEscape(filter.Workflow) + "/runs"
+	}
+	query := url.Values{}
+	for name, value := range map[string]string{
+		"branch": filter.Branch, "event": filter.Event, "status": filter.Status, "actor": filter.Actor,
+	} {
+		if value != "" {
+			query.Set(name, value)
+		}
+	}
+	perPage := min(max(limit, 1), maxPerPage)
+	query.Set("per_page", strconv.Itoa(perPage))
+	var runs []workflowRun
+	for page := 1; len(runs) < limit; page++ {
+		query.Set("page", strconv.Itoa(page))
+		var resp struct {
+			WorkflowRuns []workflowRun `json:"workflow_runs"`
+		}
+		if err := r.client.Do(http.MethodGet, p+"?"+query.Encode(), nil, &resp); err != nil {
+			return nil, wrapNotFound(err, http.StatusNotFound)
+		}
+		runs = append(runs, resp.WorkflowRuns...)
+		if len(resp.WorkflowRuns) < perPage {
+			break
+		}
+	}
+	return runs[:min(len(runs), limit)], nil
+}
+
+// maxJobPages bounds the pages of jobs read for one run, in case total_count never adds up.
+const maxJobPages = 20
+
+func (r *restAPI) ListJobs(repo string, runID int64) ([]job, error) {
+	var jobs []job
+	for page := 1; page <= maxJobPages; page++ {
+		var resp struct {
+			TotalCount int   `json:"total_count"`
+			Jobs       []job `json:"jobs"`
+		}
+		p := fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest&per_page=%d&page=%d", repoPath(repo), runID, maxPerPage, page)
+		if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
+			return nil, wrapNotFound(err, http.StatusNotFound)
+		}
+		jobs = append(jobs, resp.Jobs...)
+		if len(resp.Jobs) == 0 || len(jobs) >= resp.TotalCount {
+			break
+		}
+	}
+	return jobs, nil
+}
+
+func (r *restAPI) JobLog(repo string, jobID int64) (io.ReadCloser, error) {
+	client := r.logClient
+	if client == nil {
+		client = r.client
+	}
+	// GitHub redirects to a storage host; go-gh's client only sends the token to the GitHub host.
+	resp, err := client.Request(http.MethodGet, fmt.Sprintf("%s/actions/jobs/%d/logs", repoPath(repo), jobID), nil)
+	if err != nil {
+		return nil, wrapNotFound(err, http.StatusNotFound, http.StatusGone)
+	}
+	return resp.Body, nil
+}
+
 func repoPath(repo string) string {
 	return "repos/" + escapePath(repo)
 }
@@ -188,9 +339,21 @@ type anonymousClient struct {
 }
 
 func (c anonymousClient) Do(method, path string, body io.Reader, response any) error {
-	req, err := http.NewRequest(method, c.baseURL+path, body)
+	resp, err := c.Request(method, path, body)
 	if err != nil {
 		return err
+	}
+	defer resp.Body.Close()
+	if response == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(response)
+}
+
+func (c anonymousClient) Request(method, path string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequest(method, c.baseURL+path, body)
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -200,14 +363,11 @@ func (c anonymousClient) Do(method, path string, body io.Reader, response any) e
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return api.HandleHTTPError(resp)
+		defer resp.Body.Close()
+		return nil, api.HandleHTTPError(resp)
 	}
-	if response == nil || resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	return json.NewDecoder(resp.Body).Decode(response)
+	return resp, nil
 }

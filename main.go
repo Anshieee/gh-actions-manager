@@ -38,6 +38,7 @@ func main() {
 	t := term.FromEnv()
 	errColor := term.IsColorForced() || (!term.IsColorDisabled() && term.IsTerminal(os.Stderr))
 	a := newApp(t.Out(), t.ErrOut(), t.IsColorEnabled(), errColor)
+	a.interactive = t.IsTerminalOutput() && term.IsTerminal(os.Stdin)
 	if err := a.execute(normalizeLegacyArgs(os.Args[1:])); err != nil {
 		fmt.Fprintln(a.stderr, a.errColor.style("Error: "+err.Error(), red))
 		os.Exit(1)
