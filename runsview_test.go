@@ -628,6 +628,28 @@ func TestRunsViewKeysMentionTheMouse(t *testing.T) {
 	}
 }
 
+func TestRunsViewKeysShowHowToSelectTextInASmallWindow(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 80, 24)
+	tv.press("?")
+	if screen := tv.screen(); !strings.Contains(screen, "shift+drag") {
+		t.Errorf("an 80×24 keys screen doesn't say how to select text:\n%s", screen)
+	}
+}
+
+func TestRunsViewClickOnTheBlankLastLine(t *testing.T) {
+	api := newTestRunsAPI()
+	for id := int64(3); id <= 10; id++ {
+		run := testRuns()[0]
+		run.ID = id
+		api.runs["owner/repo"] = append(api.runs["owner/repo"], run)
+	}
+	tv := newTestView(t, api, 140, 30) // 6 of the 10 runs fit, on the pane's first 12 lines out of 13
+	tv.click(10, 14)                   // the 13th, blank: under it is the 7th run, which isn't drawn
+	if tv.runList.index != 0 || tv.jobsRunID != 1 {
+		t.Errorf("a click on the blank last line selected run %d (jobs of %d)", tv.runList.index, tv.jobsRunID)
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	for _, tc := range []struct {
 		jobs                  []job

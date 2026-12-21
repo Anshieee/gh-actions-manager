@@ -286,7 +286,7 @@ func (v *runsView) renderFooter() string {
 	var hints string
 	switch {
 	case v.help:
-		hints = "? or esc close · q quit"
+		hints = "? or esc close · shift+drag selects text (option+drag on macOS) · q quit"
 	case v.focus == paneRuns:
 		hints = "↑↓ select · enter jobs · o open · r refresh · tab pane · z zoom · ? keys · q quit"
 	case v.focus == paneJobs:
