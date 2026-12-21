@@ -63,7 +63,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestRunsNeedsATerminal(t *testing.T) {
-	res := runCmd(t, newTestRunsAPI(), "token", "--repo", "owner/repo", "runs")
+	res := runCmd(t, githubtest.NewFake(), "token", "--repo", "owner/repo", "runs")
 	if res.err == nil || !strings.Contains(res.err.Error(), "needs a terminal") {
 		t.Errorf("err = %v, want an error about the terminal", res.err)
 	}
@@ -74,18 +74,18 @@ func TestRunsNeedsATerminal(t *testing.T) {
 
 func TestRunsFlagErrors(t *testing.T) {
 	for _, args := range [][]string{{"runs", "--limit", "0"}, {"runs", "--interval", "-1s"}} {
-		if res := runCmd(t, newTestRunsAPI(), "token", args...); res.err == nil {
+		if res := runCmd(t, githubtest.NewFake(), "token", args...); res.err == nil {
 			t.Errorf("%v: expected an error", args)
 		}
 	}
-	res := runCmd(t, newTestRunsAPI(), "token", "runs", "--limit", "x")
+	res := runCmd(t, githubtest.NewFake(), "token", "runs", "--limit", "x")
 	if res.err == nil || !strings.HasSuffix(res.err.Error(), "Run 'gh actions-manager runs --help' for usage") {
 		t.Errorf("--limit x: err = %v, want it to end with how to get the usage", res.err)
 	}
 }
 
 func TestRootCommandOpensTheRunsView(t *testing.T) {
-	res := runCmd(t, newTestRunsAPI(), "token", "--repo", "owner/repo")
+	res := runCmd(t, githubtest.NewFake(), "token", "--repo", "owner/repo")
 	if res.err == nil || !strings.Contains(res.err.Error(), "opens the runs view, which needs a terminal") ||
 		!strings.Contains(res.err.Error(), "gh actions-manager update-actions") {
 		t.Errorf("err = %v, want an error about the terminal that points to update-actions", res.err)
@@ -94,11 +94,11 @@ func TestRootCommandOpensTheRunsView(t *testing.T) {
 		t.Error("no request should be made")
 	}
 	// The root command takes the runs view's flags, and no longer update-actions' ones.
-	if res := runCmd(t, newTestRunsAPI(), "token", "--branch", "main", "--limit", "0"); res.err == nil ||
+	if res := runCmd(t, githubtest.NewFake(), "token", "--branch", "main", "--limit", "0"); res.err == nil ||
 		!strings.Contains(res.err.Error(), "--limit must be at least 1") {
 		t.Errorf("--limit 0: err = %v", res.err)
 	}
-	if res := runCmd(t, newTestRunsAPI(), "token", "-u"); res.err == nil ||
+	if res := runCmd(t, githubtest.NewFake(), "token", "-u"); res.err == nil ||
 		!strings.Contains(res.err.Error(), "unknown shorthand flag: 'u'") {
 		t.Errorf("-u: err = %v", res.err)
 	}
