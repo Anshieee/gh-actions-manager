@@ -562,6 +562,72 @@ func TestRunsViewClickAfterScrolling(t *testing.T) {
 	}
 }
 
+func TestRunsViewWheel(t *testing.T) {
+	api := newTestRunsAPI()
+	var log strings.Builder
+	log.WriteString(testLog + "\n")
+	for i := range 100 {
+		fmt.Fprintf(&log, "2026-12-19T10:00:10.6000000Z cleanup line %d\n", i)
+	}
+	fmt.Fprintf(&log, "2026-12-19T10:00:10.7000000Z %s\n", strings.Repeat("x", 300))
+	api.logs[7] = log.String()
+	tv := newTestView(t, api, 140, 20) // runs y 1-9, jobs y 10-18, log from x 56
+	tv.click(80, 5)
+
+	// The wheel over a pane moves its selection, and leaves the focus where it is.
+	tv.wheel(10, 3, tea.MouseWheelDown)
+	if tv.jobsRunID != 2 || tv.focus != paneLog {
+		t.Errorf("after the wheel down over the runs: jobs of run %d, focus %d", tv.jobsRunID, tv.focus)
+	}
+	tv.wheel(10, 12, tea.MouseWheelDown)
+	if tv.selectedJobName() != "build / mac" || tv.focus != paneLog {
+		t.Errorf("after the wheel down over the jobs: selected %q, focus %d", tv.selectedJobName(), tv.focus)
+	}
+	tv.wheel(10, 3, tea.MouseWheelUp)
+	if tv.jobsRunID != 1 {
+		t.Errorf("after the wheel up over the runs: jobs of run %d", tv.jobsRunID)
+	}
+
+	// Over the log, it scrolls 3 lines a notch, and sideways with the horizontal wheel.
+	tv.logView.GotoTop()
+	tv.wheel(80, 5, tea.MouseWheelDown)
+	if got := tv.logView.YOffset(); got != 3 {
+		t.Errorf("after the wheel down over the log: offset %d, want 3", got)
+	}
+	tv.wheel(80, 5, tea.MouseWheelUp)
+	if got := tv.logView.YOffset(); got != 0 {
+		t.Errorf("after the wheel up over the log: offset %d, want 0", got)
+	}
+	tv.wheel(80, 5, tea.MouseWheelRight)
+	if got := tv.logView.XOffset(); got != 8 {
+		t.Errorf("after the wheel right over the log: x offset %d, want 8", got)
+	}
+
+	// Not over the keys; still while searching.
+	tv.press("?")
+	tv.wheel(80, 5, tea.MouseWheelDown)
+	if got := tv.logView.YOffset(); got != 0 {
+		t.Errorf("the wheel over the keys scrolled the log to %d", got)
+	}
+	tv.press("?", "/")
+	tv.wheel(80, 5, tea.MouseWheelDown)
+	if got := tv.logView.YOffset(); got != 3 || !tv.searching {
+		t.Errorf("the wheel while searching: offset %d, searching %v", got, tv.searching)
+	}
+}
+
+func TestRunsViewKeysMentionTheMouse(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 40)
+	tv.press("?")
+	screen := tv.screen()
+	for _, want := range []string{"click ▸ ▾", "show, hide a job's steps", "shift+drag",
+		"select text (option+drag in iTerm2, Terminal)"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the keys lack %q:\n%s", want, screen)
+		}
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	for _, tc := range []struct {
 		jobs                  []job

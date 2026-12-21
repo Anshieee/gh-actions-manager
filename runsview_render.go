@@ -324,6 +324,12 @@ func helpLines() []string {
 			{"t", "show the time of each line"},
 			{"w", "wrap long lines"},
 		}},
+		{"Mouse", [][2]string{
+			{"click", "focus a pane, select a run, job or step"},
+			{"click ▸ ▾", "show, hide a job's steps"},
+			{"wheel", "select, scroll the log (shift: sideways)"},
+			{"shift+drag", "select text (option+drag in iTerm2, Terminal)"},
+		}},
 	}
 	var lines []string
 	for _, s := range sections {

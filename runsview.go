@@ -249,6 +249,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, v.handleKey(msg)
 	case tea.MouseClickMsg:
 		return v, v.handleClick(tea.Mouse(msg))
+	case tea.MouseWheelMsg:
+		return v, v.handleWheel(msg)
 	case runsMsg:
 		return v, v.runsLoaded_(msg)
 	case jobsMsg:
@@ -579,6 +581,41 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 		return v.clickJob(col, row)
 	}
 	return nil
+}
+
+// handleWheel scrolls the pane under the pointer, without focusing it: a notch moves the selection of the runs or the
+// jobs by one, and the log scrolls as its viewport does, sideways too.
+func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
+	if v.help {
+		return nil
+	}
+	p, _, _, ok := v.paneAt(m.X, m.Y)
+	if !ok {
+		return nil
+	}
+	delta := 0
+	switch m.Button {
+	case tea.MouseWheelDown:
+		delta = 1
+	case tea.MouseWheelUp:
+		delta = -1
+	}
+	switch {
+	case p == paneLog:
+		v.logView, _ = v.logView.Update(m)
+		return nil
+	case delta == 0:
+		return nil
+	case p == paneRuns:
+		v.runList.index += delta
+		v.clampRuns()
+		return v.runSelectionChanged()
+	default:
+		v.moveJobCursor(delta)
+		cmd := v.jobSelectionChanged()
+		v.scrollToSelectedStep()
+		return cmd
+	}
 }
 
 // clickRun selects the run drawn on a line of the runs pane, each run taking two.

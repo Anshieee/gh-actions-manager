@@ -150,6 +150,9 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `?`                         | Show the keys                                                          |
 | `q`                         | Quit                                                                   |
 
+The mouse works too: click a pane to focus it, or a run, job or step to select it (a job's ▸ shows its steps), and
+scroll with the wheel. To select text, hold Shift while dragging (Option in iTerm2 and Terminal.app).
+
 ```text
 Usage:
   gh actions-manager runs [flags]
