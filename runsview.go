@@ -12,6 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 // pane is one of the three panes of the runs view.
@@ -29,9 +31,9 @@ const (
 // Requests run in tea.Cmds, off the update loop. Each response says what it was for (a run, a job), and one that
 // arrives after the selection moved on is cached but not shown.
 type runsView struct {
-	api      githubAPI
+	api      github.API
 	repo     string
-	filter   runFilter
+	filter   github.RunFilter
 	limit    int
 	interval time.Duration // between refreshes, 0 for none
 	// debounce delays loading what a new selection needs, so that moving through a list doesn't send a request
@@ -47,7 +49,7 @@ type runsView struct {
 	help          bool
 	status        string // a message for the user, shown in the footer until the next key
 
-	runs        []workflowRun
+	runs        []github.WorkflowRun
 	runsLoaded  bool
 	runsLoading bool
 	runsErr     error
@@ -56,7 +58,7 @@ type runsView struct {
 
 	// The jobs of the selected run.
 	jobsRunID   int64
-	jobs        []job
+	jobs        []github.Job
 	jobsLoaded  bool
 	jobsLoading bool
 	jobsErr     error
@@ -67,8 +69,8 @@ type runsView struct {
 	jobList     listCursor
 
 	// The log of the selected job.
-	logJob     job     // the job the log pane is about, zero if none
-	log        *jobLog // nil until loaded; never loaded while the job runs, as GitHub has no log for it yet
+	logJob     github.Job // the job the log pane is about, zero if none
+	log        *jobLog    // nil until loaded; never loaded while the job runs, as GitHub has no log for it yet
 	logLoading bool
 	logErr     error
 	logCache   *logCache
@@ -96,7 +98,7 @@ type jump struct {
 }
 
 type jobsSnapshot struct {
-	jobs    []job
+	jobs    []github.Job
 	updated time.Time
 }
 
@@ -105,8 +107,8 @@ type jobsSnapshot struct {
 type jobRow struct {
 	depth  int
 	label  string
-	job    int   // index in jobs, -1 for a group
-	step   *step // set for a step row
+	job    int          // index in jobs, -1 for a group
+	step   *github.Step // set for a step row
 	status string
 	// conclusion of the job or step; for a group, the status and conclusion summarize its jobs'.
 	conclusion string
@@ -121,17 +123,17 @@ type listCursor struct {
 
 type (
 	runsMsg struct {
-		runs []workflowRun
+		runs []github.WorkflowRun
 		err  error
 	}
 	jobsMsg struct {
 		runID   int64
 		updated time.Time
-		jobs    []job
+		jobs    []github.Job
 		err     error
 	}
 	logMsg struct {
-		job job
+		job github.Job
 		log *jobLog
 		err error
 	}
@@ -149,14 +151,14 @@ type (
 )
 
 type runsViewOptions struct {
-	filter   runFilter
+	filter   github.RunFilter
 	limit    int
 	interval time.Duration
 	debounce time.Duration
 	openURL  func(string) error
 }
 
-func newRunsView(api githubAPI, repo string, opts runsViewOptions) *runsView {
+func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 	search := textinput.New()
 	search.Prompt = "/"
 	search.Placeholder = "search the log, enter to find, esc to cancel"
@@ -207,7 +209,7 @@ func (v *runsView) loadRuns() tea.Cmd {
 	}
 }
 
-func (v *runsView) loadJobs(run workflowRun) tea.Cmd {
+func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
 	v.jobsLoading = true
 	api, repo := v.api, v.repo
 	return func() tea.Msg {
@@ -216,7 +218,7 @@ func (v *runsView) loadJobs(run workflowRun) tea.Cmd {
 	}
 }
 
-func (v *runsView) loadLog(j job) tea.Cmd {
+func (v *runsView) loadLog(j github.Job) tea.Cmd {
 	v.logLoading = true
 	api, repo := v.api, v.repo
 	return func() tea.Msg {
@@ -394,7 +396,7 @@ func (v *runsView) jobSelectionChanged() tea.Cmd {
 	j, ok := v.selectedJob()
 	if !ok {
 		v.seq[paneJobs]++
-		v.logJob, v.log, v.logErr, v.logLoading = job{}, nil, nil, false
+		v.logJob, v.log, v.logErr, v.logLoading = github.Job{}, nil, nil, false
 		v.renderLog(false)
 		return nil
 	}
@@ -427,16 +429,16 @@ func (v *runsView) jobSelectionChanged() tea.Cmd {
 	return v.later(paneJobs, func() tea.Cmd { return v.loadLog(j) })
 }
 
-func (v *runsView) selectedRun() (workflowRun, bool) {
+func (v *runsView) selectedRun() (github.WorkflowRun, bool) {
 	if v.runList.index < 0 || v.runList.index >= len(v.runs) {
-		return workflowRun{}, false
+		return github.WorkflowRun{}, false
 	}
 	return v.runs[v.runList.index], true
 }
 
-func (v *runsView) selectedJob() (job, bool) {
+func (v *runsView) selectedJob() (github.Job, bool) {
 	if v.jobList.index < 0 || v.jobList.index >= len(v.rows) || !v.rows[v.jobList.index].selectable() {
-		return job{}, false
+		return github.Job{}, false
 	}
 	return v.jobs[v.rows[v.jobList.index].job], true
 }
@@ -932,9 +934,9 @@ func (v *runsView) jumpToStep(delta int) {
 	v.scrollToLine(target, 0)
 }
 
-func (v *runsView) logJobSteps() []step {
+func (v *runsView) logJobSteps() []github.Step {
 	if v.log != nil {
-		steps := make([]step, len(v.log.steps))
+		steps := make([]github.Step, len(v.log.steps))
 		for i, s := range v.log.steps {
 			steps[i] = s.step
 		}
@@ -1041,7 +1043,7 @@ func (v *runsView) resize() {
 
 // logErrorText explains why a job's log couldn't be loaded.
 func logErrorText(err error) string {
-	if errors.Is(err, errNotFound) {
+	if errors.Is(err, github.ErrNotFound) {
 		return "GitHub has no log for this job: logs are deleted after the repository's retention period."
 	}
 	return "Can't load the log: " + err.Error()

@@ -5,6 +5,9 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github/githubtest"
 )
 
 func TestIsSHA(t *testing.T) {
@@ -94,7 +97,7 @@ func TestOwnerRepo(t *testing.T) {
 	}
 }
 
-func testUpdater(api githubAPI, majorOnly bool) *updater {
+func testUpdater(api github.API, majorOnly bool) *updater {
 	return newUpdater(api, majorOnly, &logger{w: io.Discard})
 }
 
@@ -123,9 +126,9 @@ func TestLatestVersionSemver(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			api := newFakeAPI()
+			api := githubtest.NewFake()
 			repo, _ := ownerRepo(strings.SplitN(tt.uses, "@", 2)[0])
-			api.addRelease(repo, tt.release, now)
+			api.AddRelease(repo, tt.release, now)
 			assertLatest(t, testUpdater(api, false), tt.uses, tt.want)
 		})
 	}
@@ -133,44 +136,44 @@ func TestLatestVersionSemver(t *testing.T) {
 
 func TestLatestVersionNoReleases(t *testing.T) {
 	// The fake has no release for the repository, as for a repository without releases or that doesn't exist.
-	assertLatest(t, testUpdater(newFakeAPI(), false), "nonexistent/action@v1.0.0", "")
+	assertLatest(t, testUpdater(githubtest.NewFake(), false), "nonexistent/action@v1.0.0", "")
 }
 
 func TestLatestVersionAPIError(t *testing.T) {
-	api := newFakeAPI()
-	api.err = errors.New("rate limited")
+	api := githubtest.NewFake()
+	api.Err = errors.New("rate limited")
 	if _, err := testUpdater(api, false).latestVersion("actions/checkout@v1"); err == nil {
 		t.Fatal("expected the API error to be returned")
 	}
 }
 
 func TestLatestVersionSubPathQueriesOwnerRepo(t *testing.T) {
-	api := newFakeAPI()
-	api.addRelease("actions/upload-artifact", "v4.0.0", now)
+	api := githubtest.NewFake()
+	api.AddRelease("actions/upload-artifact", "v4.0.0", now)
 	u := testUpdater(api, false)
 	assertLatest(t, u, "actions/upload-artifact/merge@v3.0.0", "v4.0.0")
 	assertLatest(t, u, "actions/upload-artifact@v3.0.0", "v4.0.0")
-	if n := api.callCount("LatestRelease"); n != 1 {
+	if n := api.CallCount("LatestRelease"); n != 1 {
 		t.Errorf("LatestRelease called %d times, want 1 (cached per repository)", n)
 	}
 }
 
 func TestLatestVersionCachesReleases(t *testing.T) {
-	api := newFakeAPI()
-	api.addRelease("actions/checkout", "v3.0.0", now)
+	api := githubtest.NewFake()
+	api.AddRelease("actions/checkout", "v3.0.0", now)
 	u := testUpdater(api, false)
 	assertLatest(t, u, "actions/checkout@v2.0.0", "v3.0.0")
 	assertLatest(t, u, "actions/checkout@v2.0.0", "v3.0.0")
 	assertLatest(t, u, "actions/checkout@v3.0.0", "")
-	if n := api.callCount("LatestRelease"); n != 1 {
+	if n := api.CallCount("LatestRelease"); n != 1 {
 		t.Errorf("LatestRelease called %d times, want 1", n)
 	}
 }
 
 func TestLatestVersionMajorOnly(t *testing.T) {
-	api := newFakeAPI()
-	api.addRelease("actions/checkout", "v7.0.1", now)
-	api.addRelease("actions/setup-go", "v4.1.0", now)
+	api := githubtest.NewFake()
+	api.AddRelease("actions/checkout", "v7.0.1", now)
+	api.AddRelease("actions/setup-go", "v4.1.0", now)
 	u := testUpdater(api, true)
 	assertLatest(t, u, "actions/setup-go@v3.0.0", "v4")
 	// Every workflow using an action gets the same major tag.
@@ -189,12 +192,12 @@ const (
 
 // shaPinnedAPI returns an API where actions/checkout's latest release v3.0.0 is a commit made releaseAgeDays
 // ago, and each of the given SHAs is a commit of the given age.
-func shaPinnedAPI(tag string, releaseAgeDays int, commitAgesDays map[string]int) *fakeAPI {
-	api := newFakeAPI()
-	api.addRelease("actions/checkout", tag, daysAgo(releaseAgeDays))
-	api.addCommit("actions/checkout", tag, shaR, daysAgo(releaseAgeDays))
+func shaPinnedAPI(tag string, releaseAgeDays int, commitAgesDays map[string]int) *githubtest.Fake {
+	api := githubtest.NewFake()
+	api.AddRelease("actions/checkout", tag, daysAgo(releaseAgeDays))
+	api.AddCommit("actions/checkout", tag, shaR, daysAgo(releaseAgeDays))
 	for sha, age := range commitAgesDays {
-		api.addCommit("actions/checkout", sha, sha, daysAgo(age))
+		api.AddCommit("actions/checkout", sha, sha, daysAgo(age))
 	}
 	return api
 }
@@ -229,7 +232,7 @@ func TestLatestVersionSameSHATwice(t *testing.T) {
 	u := testUpdater(api, false)
 	assertLatest(t, u, "actions/checkout@"+shaA, "v3.0.0")
 	assertLatest(t, u, "actions/checkout@"+shaA, "v3.0.0")
-	if n := api.callCount("Commit"); n != 2 {
+	if n := api.CallCount("Commit"); n != 2 {
 		t.Errorf("Commit called %d times, want 2 (release tag and pinned SHA, each once)", n)
 	}
 }
@@ -263,7 +266,7 @@ func TestLatestVersionSHAPinnedMajorOnly(t *testing.T) {
 
 func TestLatestVersionsConcurrent(t *testing.T) {
 	api := shaPinnedAPI("v3.0.0", 1, map[string]int{shaA: 30, shaB: 0})
-	api.addRelease("actions/setup-go", "v6.0.0", now)
+	api.AddRelease("actions/setup-go", "v6.0.0", now)
 	refs := []string{
 		"actions/checkout@v2", "actions/checkout@v3.0.0", "actions/checkout@" + shaA, "actions/checkout@" + shaB,
 		"actions/setup-go@v5", "actions/setup-go@v6.0.0", "no/releases@v1",
@@ -285,14 +288,14 @@ func TestLatestVersionsConcurrent(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", ref, got[ref], w)
 		}
 	}
-	if n := api.callCount("LatestRelease"); n != 3 {
+	if n := api.CallCount("LatestRelease"); n != 3 {
 		t.Errorf("LatestRelease called %d times, want 3 (once per repository)", n)
 	}
 }
 
 func TestLatestVersionsReturnsErrors(t *testing.T) {
-	api := newFakeAPI()
-	api.err = errors.New("rate limited")
+	api := githubtest.NewFake()
+	api.Err = errors.New("rate limited")
 	_, err := testUpdater(api, false).latestVersions([]string{"actions/checkout@v1", "actions/setup-go@v1"})
 	if err == nil || !strings.Contains(err.Error(), "rate limited") {
 		t.Fatalf("got error %v, want rate limited", err)

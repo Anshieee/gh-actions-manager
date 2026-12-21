@@ -8,9 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github/githubtest"
 )
 
-func noAPI() (githubAPI, error) {
+func noAPI() (github.API, error) {
 	return nil, errors.New("the API must not be used for local repositories")
 }
 
@@ -50,10 +53,10 @@ func TestOpenRepoDirectoryOutsideGit(t *testing.T) {
 }
 
 func TestOpenRepoRemote(t *testing.T) {
-	api := newFakeAPI()
-	api.addFile("owner/repo", "README.md", "")
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", "README.md", "")
 	t.Chdir(t.TempDir())
-	repo, err := openRepo("owner/repo", func() (githubAPI, error) { return api, nil })
+	repo, err := openRepo("owner/repo", func() (github.API, error) { return api, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +67,7 @@ func TestOpenRepoRemote(t *testing.T) {
 
 func TestOpenRepoRemoteNotFound(t *testing.T) {
 	t.Chdir(t.TempDir())
-	_, err := openRepo("owner/missing", func() (githubAPI, error) { return newFakeAPI(), nil })
+	_, err := openRepo("owner/missing", func() (github.API, error) { return githubtest.NewFake(), nil })
 	if err == nil || !strings.Contains(err.Error(), "repository owner/missing not found") {
 		t.Errorf("got %v", err)
 	}
@@ -144,11 +147,11 @@ func TestLocalResolveWorkflow(t *testing.T) {
 }
 
 func TestRemoteRepo(t *testing.T) {
-	api := newFakeAPI()
-	api.addFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
-	api.addFile("owner/repo", ".github/workflows/a.yaml", "name: A\n")
-	api.addFile("owner/repo", ".github/workflows/README.md", "")
-	api.addFile("owner/repo", "README.md", "")
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	api.AddFile("owner/repo", ".github/workflows/a.yaml", "name: A\n")
+	api.AddFile("owner/repo", ".github/workflows/README.md", "")
+	api.AddFile("owner/repo", "README.md", "")
 	repo := &remoteRepo{name: "owner/repo", api: api, shas: map[string]string{}}
 
 	paths, err := repo.WorkflowPaths()
@@ -170,12 +173,14 @@ func TestRemoteRepo(t *testing.T) {
 	if err := repo.WriteWorkflow(".github/workflows/a.yaml", []byte("updated a"), "chore: update"); err != nil {
 		t.Fatal(err)
 	}
-	want := []filePut{
-		{"owner/repo", ".github/workflows/ci.yml", "chore: update", "updated", "sha-of-.github/workflows/ci.yml"},
-		{"owner/repo", ".github/workflows/a.yaml", "chore: update", "updated a", "sha-of-.github/workflows/a.yaml"},
+	want := []githubtest.FilePut{
+		{Repo: "owner/repo", Path: ".github/workflows/ci.yml", Message: "chore: update", Content: "updated",
+			SHA: "sha-of-.github/workflows/ci.yml"},
+		{Repo: "owner/repo", Path: ".github/workflows/a.yaml", Message: "chore: update", Content: "updated a",
+			SHA: "sha-of-.github/workflows/a.yaml"},
 	}
-	if !slices.Equal(api.puts, want) {
-		t.Errorf("got puts %v, want %v", api.puts, want)
+	if !slices.Equal(api.Puts, want) {
+		t.Errorf("got puts %v, want %v", api.Puts, want)
 	}
 	if _, err := repo.ReadWorkflow(".github/workflows/missing.yml"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("reading a missing workflow returned %v, want fs.ErrNotExist", err)
@@ -183,7 +188,7 @@ func TestRemoteRepo(t *testing.T) {
 }
 
 func TestRemoteRepoWithoutWorkflows(t *testing.T) {
-	repo := &remoteRepo{name: "owner/empty", api: newFakeAPI(), shas: map[string]string{}}
+	repo := &remoteRepo{name: "owner/empty", api: githubtest.NewFake(), shas: map[string]string{}}
 	paths, err := repo.WorkflowPaths()
 	if err != nil || len(paths) != 0 {
 		t.Errorf("got %v, %v; want no paths", paths, err)

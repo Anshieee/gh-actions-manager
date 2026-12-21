@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github/githubtest"
 )
 
 type cmdResult struct {
@@ -17,7 +20,7 @@ type cmdResult struct {
 
 // runCmd runs the CLI with args against api. resolvedToken is what token resolution finds without
 // --github-token.
-func runCmd(t *testing.T, api *fakeAPI, resolvedToken string, args ...string) cmdResult {
+func runCmd(t *testing.T, api *githubtest.Fake, resolvedToken string, args ...string) cmdResult {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	a := newApp(&stdout, &stderr, false, false)
@@ -28,7 +31,7 @@ func runCmd(t *testing.T, api *fakeAPI, resolvedToken string, args ...string) cm
 		return resolvedToken, "github.com"
 	}
 	var res cmdResult
-	a.newAPI = func(token, host string) (githubAPI, error) {
+	a.newAPI = func(token, host string) (github.API, error) {
 		res.tokenUsed, res.apiCreated = token, true
 		return api, nil
 	}
@@ -43,7 +46,7 @@ func TestListWorkflowsLocal(t *testing.T) {
 	root := newLocalRepo(t)
 	writeFile(t, filepath.Join(root, ".github", "workflows", "no-name.yml"), "on: [push]\njobs: {}\n")
 	writeFile(t, filepath.Join(root, ".github", "workflows", "broken.yml"), "jobs: [")
-	res := runCmd(t, newFakeAPI(), "", "--repo", root, "list-workflows")
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-workflows")
 	if res.err != nil {
 		t.Fatal(res.err)
 	}
@@ -60,8 +63,8 @@ func TestListWorkflowsLocal(t *testing.T) {
 }
 
 func TestListWorkflowsRemote(t *testing.T) {
-	api := newFakeAPI()
-	api.addFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
 	t.Chdir(t.TempDir())
 	res := runCmd(t, api, "token", "--repo", "owner/repo", "list-workflows")
 	if res.err != nil {
@@ -75,7 +78,7 @@ func TestListWorkflowsRemote(t *testing.T) {
 func TestListActions(t *testing.T) {
 	root := newLocalRepo(t)
 	for _, arg := range []string{"ci.yml", ".github/workflows/ci.yml", ciPath(root)} {
-		res := runCmd(t, newFakeAPI(), "", "--repo", root, "list-actions", arg)
+		res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-actions", arg)
 		if res.err != nil {
 			t.Fatal(res.err)
 		}
@@ -87,15 +90,15 @@ func TestListActions(t *testing.T) {
 
 func TestListActionsMissingWorkflow(t *testing.T) {
 	root := newLocalRepo(t)
-	res := runCmd(t, newFakeAPI(), "", "--repo", root, "list-actions", "missing.yml")
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-actions", "missing.yml")
 	if res.err == nil || !strings.Contains(res.err.Error(), "possible values: .github/workflows/ci.yml") {
 		t.Errorf("got error %v", res.err)
 	}
 }
 
 func TestListActionsRemote(t *testing.T) {
-	api := newFakeAPI()
-	api.addFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
 	t.Chdir(t.TempDir())
 	res := runCmd(t, api, "token", "--repo", "owner/repo", "list-actions", "ci.yml")
 	if res.err != nil {
@@ -106,10 +109,10 @@ func TestListActionsRemote(t *testing.T) {
 	}
 }
 
-func releasesAPI(checkout, setupPython string) *fakeAPI {
-	api := newFakeAPI()
-	api.addRelease("actions/checkout", checkout, now)
-	api.addRelease("actions/setup-python", setupPython, now)
+func releasesAPI(checkout, setupPython string) *githubtest.Fake {
+	api := githubtest.NewFake()
+	api.AddRelease("actions/checkout", checkout, now)
+	api.AddRelease("actions/setup-python", setupPython, now)
 	return api
 }
 
@@ -185,20 +188,20 @@ func TestUpdateActionsMajorOnly(t *testing.T) {
 
 func TestUpdateActionsRemoteCommits(t *testing.T) {
 	api := releasesAPI("v4.0.0", "v4.0.0")
-	api.addFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
-	api.addFile("owner/repo", ".github/workflows/other.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/setup-python@v4.0.0\n")
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	api.AddFile("owner/repo", ".github/workflows/other.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/setup-python@v4.0.0\n")
 	t.Chdir(t.TempDir())
 	res := runCmd(t, api, "token", "--repo", "owner/repo", "update-actions", "-u", "-commit-msg", "ci: bump actions")
 	if res.err != nil {
 		t.Fatal(res.err)
 	}
 	// other.yml is up to date, so only ci.yml gets a commit.
-	if len(api.puts) != 1 {
-		t.Fatalf("got %d commits, want 1: %v", len(api.puts), api.puts)
+	if len(api.Puts) != 1 {
+		t.Fatalf("got %d commits, want 1: %v", len(api.Puts), api.Puts)
 	}
-	put := api.puts[0]
-	if put.path != ".github/workflows/ci.yml" || put.message != "ci: bump actions" ||
-		put.sha != "sha-of-.github/workflows/ci.yml" || !strings.Contains(put.content, "actions/checkout@v4.0.0") {
+	put := api.Puts[0]
+	if put.Path != ".github/workflows/ci.yml" || put.Message != "ci: bump actions" ||
+		put.SHA != "sha-of-.github/workflows/ci.yml" || !strings.Contains(put.Content, "actions/checkout@v4.0.0") {
 		t.Errorf("got commit %+v", put)
 	}
 	if !strings.Contains(res.stdout, "Committed changes to workflow in owner/repo:.github/workflows/ci.yml") {
@@ -227,7 +230,7 @@ jobs:
 }
 
 func TestUpdateActionsNoWorkflows(t *testing.T) {
-	res := runCmd(t, newFakeAPI(), "token", "--repo", t.TempDir(), "update-actions")
+	res := runCmd(t, githubtest.NewFake(), "token", "--repo", t.TempDir(), "update-actions")
 	if res.err != nil {
 		t.Fatal(res.err)
 	}
@@ -273,7 +276,7 @@ func TestVerbosity(t *testing.T) {
 }
 
 func TestUnknownCommand(t *testing.T) {
-	res := runCmd(t, newFakeAPI(), "token", "analyze-orgs")
+	res := runCmd(t, githubtest.NewFake(), "token", "analyze-orgs")
 	if res.err == nil || !strings.Contains(res.err.Error(), `unknown command "analyze-orgs"`) {
 		t.Errorf("got %v", res.err)
 	}
@@ -288,7 +291,7 @@ func TestNormalizeLegacyArgs(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	res := runCmd(t, newFakeAPI(), "", "--version")
+	res := runCmd(t, githubtest.NewFake(), "", "--version")
 	if want := "gh actions-manager " + currentVersion + "\n"; res.err != nil || res.stdout != want {
 		t.Errorf("got %q, %v; want %q", res.stdout, res.err, want)
 	}
@@ -309,6 +312,10 @@ func TestRunsFlagErrors(t *testing.T) {
 		if res := runCmd(t, newTestRunsAPI(), "token", args...); res.err == nil {
 			t.Errorf("%v: expected an error", args)
 		}
+	}
+	res := runCmd(t, newTestRunsAPI(), "token", "runs", "--limit", "x")
+	if res.err == nil || !strings.HasSuffix(res.err.Error(), "Run 'gh actions-manager runs --help' for usage") {
+		t.Errorf("--limit x: err = %v, want it to end with how to get the usage", res.err)
 	}
 }
 

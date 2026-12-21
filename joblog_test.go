@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 func at(clock string) time.Time {
@@ -19,11 +21,11 @@ func at(clock string) time.Time {
 }
 
 // testJob is a job whose third step failed and whose fourth was skipped.
-func testJob() job {
-	return job{
+func testJob() github.Job {
+	return github.Job{
 		ID: 7, Name: "test", Status: "completed", Conclusion: "failure",
 		HTMLURL: "https://github.com/owner/repo/actions/runs/1/job/7",
-		Steps: []step{
+		Steps: []github.Step{
 			{Number: 1, Name: "Set up job", Status: "completed", Conclusion: "success",
 				StartedAt: at("10:00:00"), CompletedAt: at("10:00:02")},
 			{Number: 2, Name: "Run actions/checkout@v5", Status: "completed", Conclusion: "success",
@@ -85,7 +87,7 @@ func TestParseJobLogSplitsSteps(t *testing.T) {
 }
 
 func TestParseJobLogWithoutSteps(t *testing.T) {
-	j := job{Name: "build", Status: "completed", Conclusion: "success"}
+	j := github.Job{Name: "build", Status: "completed", Conclusion: "success"}
 	log, err := parseJobLog(strings.NewReader("no timestamp\n\nlast"), j)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +105,7 @@ func TestParseJobLogWithoutSteps(t *testing.T) {
 
 func TestParseJobLogLimits(t *testing.T) {
 	long := strings.Repeat("é", maxLineBytes) // 2 bytes each
-	log, err := parseJobLog(strings.NewReader("2026-12-19T10:00:00.0000000Z "+long+"\nnext\n"), job{Name: "j"})
+	log, err := parseJobLog(strings.NewReader("2026-12-19T10:00:00.0000000Z "+long+"\nnext\n"), github.Job{Name: "j"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func (r failingReader) Read(p []byte) (int, error) {
 }
 
 func TestParseJobLogReadError(t *testing.T) {
-	_, err := parseJobLog(failingReader{strings.NewReader("line\n")}, job{Name: "j"})
+	_, err := parseJobLog(failingReader{strings.NewReader("line\n")}, github.Job{Name: "j"})
 	if err == nil || !strings.Contains(err.Error(), "connection reset") {
 		t.Errorf("err = %v, want the read error", err)
 	}

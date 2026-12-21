@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 // maxConcurrentLookups bounds parallel GitHub API requests while resolving latest versions.
@@ -21,15 +23,15 @@ type actionVersion struct {
 // updater finds the latest release of actions. It is safe for concurrent use, and every release and commit is
 // fetched at most once.
 type updater struct {
-	api       githubAPI
+	api       github.API
 	majorOnly bool
 	log       *logger
 
-	releases memo[*release] // OWNER/REPO -> latest release, nil when the repo has none
-	commits  memo[*commit]  // OWNER/REPO@ref -> commit, nil when it doesn't exist
+	releases memo[*github.Release] // OWNER/REPO -> latest release, nil when the repo has none
+	commits  memo[*github.Commit]  // OWNER/REPO@ref -> commit, nil when it doesn't exist
 }
 
-func newUpdater(api githubAPI, majorOnly bool, log *logger) *updater {
+func newUpdater(api github.API, majorOnly bool, log *logger) *updater {
 	return &updater{api: api, majorOnly: majorOnly, log: log}
 }
 
@@ -95,11 +97,11 @@ func (u *updater) latestVersion(uses string) (string, error) {
 	return "", nil
 }
 
-func (u *updater) latestRelease(repo string) (*release, error) {
-	return u.releases.get(repo, func() (*release, error) {
+func (u *updater) latestRelease(repo string) (*github.Release, error) {
+	return u.releases.get(repo, func() (*github.Release, error) {
 		u.log.Infof("Getting latest release for repository: %s", repo)
 		rel, err := u.api.LatestRelease(repo)
-		if errors.Is(err, errNotFound) {
+		if errors.Is(err, github.ErrNotFound) {
 			u.log.Warnf("No releases found for repository: %s", repo)
 			return nil, nil
 		}
@@ -110,11 +112,11 @@ func (u *updater) latestRelease(repo string) (*release, error) {
 	})
 }
 
-func (u *updater) commit(repo, ref string) (*commit, error) {
-	return u.commits.get(repo+"@"+ref, func() (*commit, error) {
+func (u *updater) commit(repo, ref string) (*github.Commit, error) {
+	return u.commits.get(repo+"@"+ref, func() (*github.Commit, error) {
 		u.log.Debugf("Getting commit %s of %s", ref, repo)
 		c, err := u.api.Commit(repo, ref)
-		if errors.Is(err, errNotFound) {
+		if errors.Is(err, github.ErrNotFound) {
 			return nil, nil
 		}
 		if err != nil {

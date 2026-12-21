@@ -8,32 +8,35 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github/githubtest"
 )
 
-func testRuns() []workflowRun {
-	return []workflowRun{
+func testRuns() []github.WorkflowRun {
+	return []github.WorkflowRun{
 		{ID: 1, Name: "CI", DisplayTitle: "Fix the flaky test\n\nwith details", RunNumber: 12, RunAttempt: 1,
 			Event: "push", Status: "completed", Conclusion: "failure", HeadBranch: "main",
 			HTMLURL: "https://github.com/owner/repo/actions/runs/1", RunStartedAt: at("10:00:00"),
-			UpdatedAt: at("10:00:11"), Actor: user{Login: "octocat"}},
+			UpdatedAt: at("10:00:11"), Actor: github.User{Login: "octocat"}},
 		{ID: 2, Name: "CI", DisplayTitle: "Add a feature", RunNumber: 11, Event: "pull_request",
 			Status: "in_progress", HeadBranch: "feature", HTMLURL: "https://github.com/owner/repo/actions/runs/2",
 			RunStartedAt: at("10:04:00"), UpdatedAt: at("10:04:30")},
 	}
 }
 
-func lintJob() job {
-	return job{ID: 6, RunID: 1, Name: "lint", Status: "completed", Conclusion: "success",
+func lintJob() github.Job {
+	return github.Job{ID: 6, RunID: 1, Name: "lint", Status: "completed", Conclusion: "success",
 		HTMLURL: "https://github.com/owner/repo/actions/runs/1/job/6", StartedAt: at("10:00:00"), CompletedAt: at("10:00:30"),
-		Steps: []step{{Number: 1, Name: "Run golangci-lint", Status: "completed", Conclusion: "success",
+		Steps: []github.Step{{Number: 1, Name: "Run golangci-lint", Status: "completed", Conclusion: "success",
 			StartedAt: at("10:00:00"), CompletedAt: at("10:00:30")}}}
 }
 
-func runningJobs() []job {
-	return []job{
+func runningJobs() []github.Job {
+	return []github.Job{
 		{ID: 8, RunID: 2, Name: "build / linux", Status: "in_progress", StartedAt: at("10:04:00"),
 			HTMLURL: "https://github.com/owner/repo/actions/runs/2/job/8",
-			Steps: []step{
+			Steps: []github.Step{
 				{Number: 1, Name: "Set up job", Status: "completed", Conclusion: "success",
 					StartedAt: at("10:04:00"), CompletedAt: at("10:04:05")},
 				{Number: 2, Name: "Run make", Status: "in_progress", StartedAt: at("10:04:05")},
@@ -43,15 +46,15 @@ func runningJobs() []job {
 	}
 }
 
-func newTestRunsAPI() *fakeAPI {
-	api := newFakeAPI()
-	api.runs["owner/repo"] = testRuns()
+func newTestRunsAPI() *githubtest.Fake {
+	api := githubtest.NewFake()
+	api.Runs["owner/repo"] = testRuns()
 	failedJob := testJob()
 	failedJob.RunID = 1
-	api.jobs[1] = []job{lintJob(), failedJob}
-	api.jobs[2] = runningJobs()
-	api.logs[6] = "2026-12-19T10:00:01.0000000Z lint ok\n"
-	api.logs[7] = testLog
+	api.Jobs[1] = []github.Job{lintJob(), failedJob}
+	api.Jobs[2] = runningJobs()
+	api.Logs[6] = "2026-12-19T10:00:01.0000000Z lint ok\n"
+	api.Logs[7] = testLog
 	return api
 }
 
@@ -62,7 +65,7 @@ type testView struct {
 	quit   bool
 }
 
-func newTestView(t *testing.T, api *fakeAPI, width, height int) *testView {
+func newTestView(t *testing.T, api *githubtest.Fake, width, height int) *testView {
 	t.Helper()
 	tv := &testView{t: t}
 	tv.runsView = newRunsView(api, "owner/repo", runsViewOptions{
@@ -198,8 +201,8 @@ func TestRunsViewFollowsTheSelection(t *testing.T) {
 	if got := tv.selectedJobName(); got != "build / linux" {
 		t.Errorf("selected job %q, want the running one", got)
 	}
-	if api.callCount("JobLog") != 1 {
-		t.Errorf("JobLog called %d times, want once (not for a running job)", api.callCount("JobLog"))
+	if api.CallCount("JobLog") != 1 {
+		t.Errorf("JobLog called %d times, want once (not for a running job)", api.CallCount("JobLog"))
 	}
 	screen := tv.screen()
 	for _, want := range []string{"── 2. Run make · in progress · 55s", "GitHub provides the log of a job once it has completed",
@@ -211,8 +214,8 @@ func TestRunsViewFollowsTheSelection(t *testing.T) {
 
 	// Back to the first run: it has completed, so its cached jobs and log are shown without a request.
 	tv.press("up")
-	if api.callCount("ListJobs") != 2 || api.callCount("JobLog") != 1 || tv.selectedJobName() != "test" {
-		t.Errorf("ListJobs %d, JobLog %d calls, selected %q", api.callCount("ListJobs"), api.callCount("JobLog"),
+	if api.CallCount("ListJobs") != 2 || api.CallCount("JobLog") != 1 || tv.selectedJobName() != "test" {
+		t.Errorf("ListJobs %d, JobLog %d calls, selected %q", api.CallCount("ListJobs"), api.CallCount("JobLog"),
 			tv.selectedJobName())
 	}
 }
@@ -267,13 +270,13 @@ func TestRunsViewRefresh(t *testing.T) {
 	// The run completes: a refresh reloads its jobs, and the now completed job's log.
 	runs := testRuns()
 	runs[1].Status, runs[1].Conclusion, runs[1].UpdatedAt = "completed", "success", at("10:06:00")
-	api.runs["owner/repo"] = runs
+	api.Runs["owner/repo"] = runs
 	jobs := runningJobs()
 	for i := range jobs {
 		jobs[i].Status, jobs[i].Conclusion, jobs[i].CompletedAt = "completed", "success", at("10:06:00")
 	}
-	api.jobs[2] = jobs
-	api.logs[8] = "2026-12-19T10:04:06.0000000Z built\n"
+	api.Jobs[2] = jobs
+	api.Logs[8] = "2026-12-19T10:04:06.0000000Z built\n"
 	tv.send(refreshTickMsg{})
 	if tv.log == nil || tv.selectedJobName() != "build / linux" {
 		t.Fatalf("after the refresh: log %v, selected %q", tv.log, tv.selectedJobName())
@@ -283,9 +286,9 @@ func TestRunsViewRefresh(t *testing.T) {
 	}
 
 	// Nothing changed: another refresh reloads the runs only.
-	listJobs, jobLog := api.callCount("ListJobs"), api.callCount("JobLog")
+	listJobs, jobLog := api.CallCount("ListJobs"), api.CallCount("JobLog")
 	tv.send(refreshTickMsg{})
-	if api.callCount("ListJobs") != listJobs || api.callCount("JobLog") != jobLog {
+	if api.CallCount("ListJobs") != listJobs || api.CallCount("JobLog") != jobLog {
 		t.Errorf("a refresh with nothing new reloaded the jobs or the log")
 	}
 }
@@ -332,7 +335,7 @@ func TestRunsViewLogNavigation(t *testing.T) {
 	for i := range 100 {
 		fmt.Fprintf(&log, "2026-12-19T10:00:10.6000000Z cleanup line %d\n", i)
 	}
-	api.logs[7] = log.String()
+	api.Logs[7] = log.String()
 	tv := newTestView(t, api, 140, 20)
 	tv.press("tab", "tab")
 	if tv.focus != paneLog {
@@ -392,13 +395,13 @@ func TestRunsViewOpen(t *testing.T) {
 
 func TestRunsViewExpiredLog(t *testing.T) {
 	api := newTestRunsAPI()
-	delete(api.logs, 7)
+	delete(api.Logs, 7)
 	tv := newTestView(t, api, 140, 30)
 	if !strings.Contains(tv.screen(), "GitHub has no log for this job") {
 		t.Errorf("screen:\n%s", tv.screen())
 	}
 	// r retries.
-	api.logs[7] = testLog
+	api.Logs[7] = testLog
 	tv.press("r")
 	if tv.log == nil {
 		t.Error("r should load the log again")
@@ -407,7 +410,7 @@ func TestRunsViewExpiredLog(t *testing.T) {
 
 func TestRunsViewErrors(t *testing.T) {
 	api := newTestRunsAPI()
-	api.err = fmt.Errorf("HTTP 403: API rate limit exceeded")
+	api.Err = fmt.Errorf("HTTP 403: API rate limit exceeded")
 	tv := newTestView(t, api, 100, 20)
 	screen := tv.screen()
 	if !strings.Contains(screen, "Can't load the runs: HTTP 403: API rate limit exceeded") {
@@ -545,7 +548,7 @@ func TestRunsViewClickAfterScrolling(t *testing.T) {
 	for id := int64(3); id <= 10; id++ {
 		run := testRuns()[0]
 		run.ID = id
-		api.runs["owner/repo"] = append(api.runs["owner/repo"], run)
+		api.Runs["owner/repo"] = append(api.Runs["owner/repo"], run)
 	}
 	tv := newTestView(t, api, 140, 30)
 	tv.press("G") // 6 runs fit in the pane, so it starts at the 5th
@@ -570,7 +573,7 @@ func TestRunsViewWheel(t *testing.T) {
 		fmt.Fprintf(&log, "2026-12-19T10:00:10.6000000Z cleanup line %d\n", i)
 	}
 	fmt.Fprintf(&log, "2026-12-19T10:00:10.7000000Z %s\n", strings.Repeat("x", 300))
-	api.logs[7] = log.String()
+	api.Logs[7] = log.String()
 	tv := newTestView(t, api, 140, 20) // runs y 1-9, jobs y 10-18, log from x 56
 	tv.click(80, 5)
 
@@ -641,7 +644,7 @@ func TestRunsViewClickOnTheBlankLastLine(t *testing.T) {
 	for id := int64(3); id <= 10; id++ {
 		run := testRuns()[0]
 		run.ID = id
-		api.runs["owner/repo"] = append(api.runs["owner/repo"], run)
+		api.Runs["owner/repo"] = append(api.Runs["owner/repo"], run)
 	}
 	tv := newTestView(t, api, 140, 30) // 6 of the 10 runs fit, on the pane's first 12 lines out of 13
 	tv.click(10, 14)                   // the 13th, blank: under it is the 7th run, which isn't drawn
@@ -652,14 +655,14 @@ func TestRunsViewClickOnTheBlankLastLine(t *testing.T) {
 
 func TestSummarize(t *testing.T) {
 	for _, tc := range []struct {
-		jobs                  []job
+		jobs                  []github.Job
 		wantStatus, wantConcl string
 	}{
-		{[]job{{Status: "completed", Conclusion: "success"}, {Status: "in_progress"}}, "in_progress", ""},
-		{[]job{{Status: "completed", Conclusion: "success"}, {Status: "queued"}}, "queued", ""},
-		{[]job{{Status: "completed", Conclusion: "success"}, {Status: "completed", Conclusion: "failure"}}, "completed", "failure"},
-		{[]job{{Status: "completed", Conclusion: "skipped"}, {Status: "completed", Conclusion: "success"}}, "completed", "success"},
-		{[]job{{Status: "completed", Conclusion: "skipped"}}, "completed", "skipped"},
+		{[]github.Job{{Status: "completed", Conclusion: "success"}, {Status: "in_progress"}}, "in_progress", ""},
+		{[]github.Job{{Status: "completed", Conclusion: "success"}, {Status: "queued"}}, "queued", ""},
+		{[]github.Job{{Status: "completed", Conclusion: "success"}, {Status: "completed", Conclusion: "failure"}}, "completed", "failure"},
+		{[]github.Job{{Status: "completed", Conclusion: "skipped"}, {Status: "completed", Conclusion: "success"}}, "completed", "success"},
+		{[]github.Job{{Status: "completed", Conclusion: "skipped"}}, "completed", "skipped"},
 	} {
 		if status, concl := summarize(tc.jobs); status != tc.wantStatus || concl != tc.wantConcl {
 			t.Errorf("summarize(%v) = %s %s, want %s %s", tc.jobs, status, concl, tc.wantStatus, tc.wantConcl)

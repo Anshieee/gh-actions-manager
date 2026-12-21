@@ -15,6 +15,8 @@ import (
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/spf13/cobra"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 const defaultCommitMsg = "chore(ci):update actions"
@@ -40,10 +42,10 @@ type app struct {
 
 	// resolveToken returns the token to use (flagToken when set) and the GitHub host it is for.
 	resolveToken func(flagToken string) (token, host string)
-	newAPI       func(token, host string) (githubAPI, error)
+	newAPI       func(token, host string) (github.API, error)
 
 	apiOnce sync.Once
-	api     githubAPI
+	api     github.API
 	apiErr  error
 	apiHost string // the GitHub host api is for
 }
@@ -56,7 +58,7 @@ func newApp(stdout, stderr io.Writer, color, errColor bool) *app {
 		errColor:     styler(errColor),
 		log:          &logger{w: stderr, level: levelWarn, color: styler(errColor)},
 		resolveToken: resolveToken,
-		newAPI:       newGitHubAPI,
+		newAPI:       github.New,
 	}
 }
 
@@ -71,7 +73,7 @@ func resolveToken(flagToken string) (string, string) {
 }
 
 // github returns the API client, creating it on first use so that local-only commands never need a token.
-func (a *app) github() (githubAPI, error) {
+func (a *app) github() (github.API, error) {
 	a.apiOnce.Do(func() {
 		token, host := a.resolveToken(a.token)
 		if token == "" {
@@ -194,7 +196,7 @@ The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which 
 }
 
 type runsOptions struct {
-	filter   runFilter
+	filter   github.RunFilter
 	limit    int
 	interval time.Duration
 }
@@ -232,7 +234,7 @@ func (a *app) runRuns(opts runsOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := gh.CheckRepo(repo); errors.Is(err, errNotFound) {
+	if err := gh.CheckRepo(repo); errors.Is(err, github.ErrNotFound) {
 		return fmt.Errorf("repository %s not found, or the token can't access it", repo)
 	} else if err != nil {
 		return err

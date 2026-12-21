@@ -9,6 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 // The view uses the terminal's 16 colors, so that it follows its light or dark theme.
@@ -565,9 +567,9 @@ func (v *runsView) buildRows() {
 		parent.children = append(parent.children, &node{name: parts[len(parts)-1], job: i})
 	}
 	v.rows = v.rows[:0]
-	var walk func(n *node, depth int) (statuses []job)
-	walk = func(n *node, depth int) []job {
-		var jobs []job
+	var walk func(n *node, depth int) (statuses []github.Job)
+	walk = func(n *node, depth int) []github.Job {
+		var jobs []github.Job
 		for _, c := range n.children {
 			if c.job >= 0 {
 				j := v.jobs[c.job]
@@ -596,7 +598,7 @@ func (v *runsView) buildRows() {
 }
 
 // summarize sums the statuses of jobs up: running while one is, failed if one failed, and so on.
-func summarize(jobs []job) (status, conclusion string) {
+func summarize(jobs []github.Job) (status, conclusion string) {
 	running, waiting := false, false
 	counts := map[string]int{}
 	for _, j := range jobs {
@@ -703,7 +705,7 @@ func (v *runsView) renderLog(keepOffset bool) {
 }
 
 // stepTitle is the title line of a step in the log.
-func stepTitle(s step, now time.Time) string {
+func stepTitle(s github.Step, now time.Time) string {
 	style := styleBold
 	switch {
 	case failed(s.Conclusion):

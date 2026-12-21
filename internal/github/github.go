@@ -1,4 +1,5 @@
-package main
+// Package github is the subset of the GitHub REST API the tool needs, on go-gh's client.
+package github
 
 import (
 	"bytes"
@@ -16,27 +17,27 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 )
 
-// errNotFound is returned (wrapped) by githubAPI methods when the requested repository, release, commit or file
+// ErrNotFound is returned (wrapped) by API methods when the requested repository, release, commit or file
 // does not exist.
-var errNotFound = errors.New("not found")
+var ErrNotFound = errors.New("not found")
 
-type release struct {
+type Release struct {
 	Tag       string
 	Published time.Time
 }
 
-type commit struct {
+type Commit struct {
 	SHA  string
 	Date time.Time
 }
 
-// githubAPI is the subset of the GitHub REST API the tool needs. repo is always in OWNER/REPO form.
-type githubAPI interface {
-	// CheckRepo returns an error wrapping errNotFound if the repository doesn't exist or isn't accessible.
+// API is the subset of the GitHub REST API the tool needs. repo is always in OWNER/REPO form.
+type API interface {
+	// CheckRepo returns an error wrapping ErrNotFound if the repository doesn't exist or isn't accessible.
 	CheckRepo(repo string) error
-	LatestRelease(repo string) (release, error)
+	LatestRelease(repo string) (Release, error)
 	// Commit resolves ref (a commit SHA, tag or branch) to a commit.
-	Commit(repo, ref string) (commit, error)
+	Commit(repo, ref string) (Commit, error)
 	// ListDir returns the paths of the files (not subdirectories) in dir on the default branch.
 	ListDir(repo, dir string) ([]string, error)
 	// GetFile returns the content of a file on the default branch and its blob SHA, needed to update it.
@@ -44,10 +45,10 @@ type githubAPI interface {
 	// PutFile commits new content for an existing file to the default branch.
 	PutFile(repo, path, message string, content []byte, sha string) error
 	// ListRuns returns up to limit of the latest workflow runs, newest first.
-	ListRuns(repo string, filter runFilter, limit int) ([]workflowRun, error)
+	ListRuns(repo string, filter RunFilter, limit int) ([]WorkflowRun, error)
 	// ListJobs returns the jobs of the latest attempt of a workflow run.
-	ListJobs(repo string, runID int64) ([]job, error)
-	// JobLog returns the plain-text log of a job. It wraps errNotFound when GitHub has no log for the job: it has
+	ListJobs(repo string, runID int64) ([]Job, error)
+	// JobLog returns the plain-text log of a job. It wraps ErrNotFound when GitHub has no log for the job: it has
 	// not completed yet, or its log has expired.
 	JobLog(repo string, jobID int64) (io.ReadCloser, error)
 }
@@ -71,9 +72,9 @@ const (
 	logTimeout     = 5 * time.Minute
 )
 
-// newGitHubAPI returns an API client for host. Without a token it falls back to unauthenticated requests to
+// New returns an API client for host. Without a token it falls back to unauthenticated requests to
 // github.com, which work for public repositories but are heavily rate limited.
-func newGitHubAPI(token, host string) (githubAPI, error) {
+func New(token, host string) (API, error) {
 	if token == "" {
 		anonymous := func(timeout time.Duration) restClient {
 			return anonymousClient{http: &http.Client{Timeout: timeout}, baseURL: "https://api.github.com/"}
@@ -96,23 +97,23 @@ func (r *restAPI) CheckRepo(repo string) error {
 	return wrapNotFound(r.client.Do(http.MethodGet, repoPath(repo), nil, &resp), http.StatusNotFound)
 }
 
-func (r *restAPI) LatestRelease(repo string) (release, error) {
+func (r *restAPI) LatestRelease(repo string) (Release, error) {
 	var resp struct {
 		TagName     string     `json:"tag_name"`
 		PublishedAt *time.Time `json:"published_at"`
 		CreatedAt   time.Time  `json:"created_at"`
 	}
 	if err := r.client.Do(http.MethodGet, repoPath(repo)+"/releases/latest", nil, &resp); err != nil {
-		return release{}, wrapNotFound(err, http.StatusNotFound)
+		return Release{}, wrapNotFound(err, http.StatusNotFound)
 	}
 	published := resp.CreatedAt
 	if resp.PublishedAt != nil {
 		published = *resp.PublishedAt
 	}
-	return release{Tag: resp.TagName, Published: published}, nil
+	return Release{Tag: resp.TagName, Published: published}, nil
 }
 
-func (r *restAPI) Commit(repo, ref string) (commit, error) {
+func (r *restAPI) Commit(repo, ref string) (Commit, error) {
 	var resp struct {
 		SHA    string `json:"sha"`
 		Commit struct {
@@ -123,9 +124,9 @@ func (r *restAPI) Commit(repo, ref string) (commit, error) {
 	}
 	if err := r.client.Do(http.MethodGet, repoPath(repo)+"/commits/"+url.PathEscape(ref), nil, &resp); err != nil {
 		// GitHub answers 422 "No commit found for SHA" for well-formed SHAs that don't exist.
-		return commit{}, wrapNotFound(err, http.StatusNotFound, http.StatusUnprocessableEntity)
+		return Commit{}, wrapNotFound(err, http.StatusNotFound, http.StatusUnprocessableEntity)
 	}
-	return commit{SHA: resp.SHA, Date: resp.Commit.Committer.Date}, nil
+	return Commit{SHA: resp.SHA, Date: resp.Commit.Committer.Date}, nil
 }
 
 func (r *restAPI) ListDir(repo, dir string) ([]string, error) {
@@ -177,12 +178,12 @@ func (r *restAPI) PutFile(repo, path, message string, content []byte, sha string
 }
 
 // user is a GitHub account, as embedded in other API objects.
-type user struct {
+type User struct {
 	Login string `json:"login"`
 }
 
-// workflowRun is a run of a workflow. Conclusion is empty until the run has completed.
-type workflowRun struct {
+// WorkflowRun is a run of a workflow. Conclusion is empty until the run has completed.
+type WorkflowRun struct {
 	ID           int64     `json:"id"`
 	Name         string    `json:"name"`          // the workflow's name
 	DisplayTitle string    `json:"display_title"` // the commit message's first line, or the pull request's title
@@ -198,11 +199,11 @@ type workflowRun struct {
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	RunStartedAt time.Time `json:"run_started_at"`
-	Actor        user      `json:"actor"`
+	Actor        User      `json:"actor"`
 }
 
 // job is a job of a workflow run. Conclusion is empty and CompletedAt zero until the job has completed.
-type job struct {
+type Job struct {
 	ID          int64     `json:"id"`
 	RunID       int64     `json:"run_id"`
 	RunAttempt  int       `json:"run_attempt"`
@@ -214,11 +215,11 @@ type job struct {
 	HTMLURL     string    `json:"html_url"`
 	RunnerName  string    `json:"runner_name"`
 	Labels      []string  `json:"labels"`
-	Steps       []step    `json:"steps"`
+	Steps       []Step    `json:"steps"`
 }
 
 // step is a step of a job, numbered from 1.
-type step struct {
+type Step struct {
 	Number      int       `json:"number"`
 	Name        string    `json:"name"`
 	Status      string    `json:"status"`
@@ -227,8 +228,8 @@ type step struct {
 	CompletedAt time.Time `json:"completed_at"`
 }
 
-// runFilter narrows the workflow runs listed. Empty fields don't filter.
-type runFilter struct {
+// RunFilter narrows the workflow runs listed. Empty fields don't filter.
+type RunFilter struct {
 	Branch string
 	Event  string
 	// Status is a run status (queued, in_progress, completed...) or conclusion (success, failure...).
@@ -240,7 +241,7 @@ type runFilter struct {
 
 const maxPerPage = 100
 
-func (r *restAPI) ListRuns(repo string, filter runFilter, limit int) ([]workflowRun, error) {
+func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) ([]WorkflowRun, error) {
 	p := repoPath(repo) + "/actions/runs"
 	if filter.Workflow != "" {
 		p = repoPath(repo) + "/actions/workflows/" + url.PathEscape(filter.Workflow) + "/runs"
@@ -255,11 +256,11 @@ func (r *restAPI) ListRuns(repo string, filter runFilter, limit int) ([]workflow
 	}
 	perPage := min(max(limit, 1), maxPerPage)
 	query.Set("per_page", strconv.Itoa(perPage))
-	var runs []workflowRun
+	var runs []WorkflowRun
 	for page := 1; len(runs) < limit; page++ {
 		query.Set("page", strconv.Itoa(page))
 		var resp struct {
-			WorkflowRuns []workflowRun `json:"workflow_runs"`
+			WorkflowRuns []WorkflowRun `json:"workflow_runs"`
 		}
 		if err := r.client.Do(http.MethodGet, p+"?"+query.Encode(), nil, &resp); err != nil {
 			return nil, wrapNotFound(err, http.StatusNotFound)
@@ -275,12 +276,12 @@ func (r *restAPI) ListRuns(repo string, filter runFilter, limit int) ([]workflow
 // maxJobPages bounds the pages of jobs read for one run, in case total_count never adds up.
 const maxJobPages = 20
 
-func (r *restAPI) ListJobs(repo string, runID int64) ([]job, error) {
-	var jobs []job
+func (r *restAPI) ListJobs(repo string, runID int64) ([]Job, error) {
+	var jobs []Job
 	for page := 1; page <= maxJobPages; page++ {
 		var resp struct {
 			TotalCount int   `json:"total_count"`
-			Jobs       []job `json:"jobs"`
+			Jobs       []Job `json:"jobs"`
 		}
 		p := fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest&per_page=%d&page=%d", repoPath(repo), runID, maxPerPage, page)
 		if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
@@ -325,7 +326,7 @@ func wrapNotFound(err error, statuses ...int) error {
 	if errors.As(err, &httpErr) {
 		for _, s := range statuses {
 			if httpErr.StatusCode == s {
-				return fmt.Errorf("%w: %w", errNotFound, err)
+				return fmt.Errorf("%w: %w", ErrNotFound, err)
 			}
 		}
 	}

@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 const workflowsDir = ".github/workflows"
@@ -36,7 +38,7 @@ func isRemoteRepoName(s string) bool {
 
 // openRepo opens a local directory (the enclosing git repository's root, if there is one) or an OWNER/REPO.
 // getAPI is only called for remote repositories.
-func openRepo(arg string, getAPI func() (githubAPI, error)) (repository, error) {
+func openRepo(arg string, getAPI func() (github.API, error)) (repository, error) {
 	if info, err := os.Stat(arg); err == nil && info.IsDir() {
 		dir, err := filepath.Abs(arg)
 		if err != nil {
@@ -56,7 +58,7 @@ func openRepo(arg string, getAPI func() (githubAPI, error)) (repository, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := api.CheckRepo(arg); errors.Is(err, errNotFound) {
+	if err := api.CheckRepo(arg); errors.Is(err, github.ErrNotFound) {
 		return nil, fmt.Errorf("repository %s not found, or the token can't access it", arg)
 	} else if err != nil {
 		return nil, err
@@ -148,7 +150,7 @@ func (r localRepo) ResolveWorkflow(arg string) string {
 
 type remoteRepo struct {
 	name string
-	api  githubAPI
+	api  github.API
 
 	mu   sync.Mutex
 	shas map[string]string // path -> blob SHA of the content last read, needed to update the file
@@ -159,7 +161,7 @@ func (r *remoteRepo) IsRemote() bool { return true }
 
 func (r *remoteRepo) WorkflowPaths() ([]string, error) {
 	files, err := r.api.ListDir(r.name, workflowsDir)
-	if errors.Is(err, errNotFound) {
+	if errors.Is(err, github.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -177,7 +179,7 @@ func (r *remoteRepo) WorkflowPaths() ([]string, error) {
 
 func (r *remoteRepo) ReadWorkflow(p string) ([]byte, error) {
 	content, sha, err := r.api.GetFile(r.name, p)
-	if errors.Is(err, errNotFound) {
+	if errors.Is(err, github.ErrNotFound) {
 		return nil, fmt.Errorf("%s in %s: %w", p, r.name, fs.ErrNotExist)
 	}
 	if err != nil {

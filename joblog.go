@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 // jobLog is a job's log, split into the job's steps.
@@ -15,7 +17,7 @@ type jobLog struct {
 }
 
 type stepLog struct {
-	step  step
+	step  github.Step
 	lines []logLine
 	// truncated is set when the step logged more than maxStepLines lines, or a line longer than maxLineBytes.
 	truncated bool
@@ -40,10 +42,10 @@ const (
 // GitHub doesn't say where a step starts, so a line that may start a step (a group, or the post-job cleanup) is
 // matched by its time against the times of the steps. A read error is returned as is,
 // so a truncated log is never shown as if it were complete.
-func parseJobLog(r io.Reader, j job) (*jobLog, error) {
+func parseJobLog(r io.Reader, j github.Job) (*jobLog, error) {
 	steps := j.Steps
 	if len(steps) == 0 {
-		steps = []step{{Number: 1, Name: j.Name, Status: j.Status, Conclusion: j.Conclusion}}
+		steps = []github.Step{{Number: 1, Name: j.Name, Status: j.Status, Conclusion: j.Conclusion}}
 	}
 	byNumber := make(map[int]int, len(steps)) // step number -> index in steps
 	last := 0
@@ -107,7 +109,7 @@ func readLine(r *bufio.Reader) (string, error) {
 
 // stepAt returns the step a line logged at t, which may start a step, belongs to: current, unless current
 // completed before t, in which case the next step that wasn't skipped.
-func stepAt(steps []step, byNumber map[int]int, last, current int, t time.Time) int {
+func stepAt(steps []github.Step, byNumber map[int]int, last, current int, t time.Time) int {
 	if i, ok := byNumber[current]; ok {
 		s := steps[i]
 		if s.StartedAt.After(t) || s.CompletedAt.IsZero() || !s.CompletedAt.Before(t) {

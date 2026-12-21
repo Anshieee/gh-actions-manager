@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"encoding/base64"
@@ -65,7 +65,7 @@ func TestRESTCheckRepo(t *testing.T) {
 	if err := a.CheckRepo("owner/repo"); err != nil {
 		t.Errorf("CheckRepo(owner/repo) = %v", err)
 	}
-	if err := a.CheckRepo("owner/missing"); !errors.Is(err, errNotFound) {
+	if err := a.CheckRepo("owner/missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want errNotFound", err)
 	}
 }
@@ -87,11 +87,11 @@ func TestRESTLatestRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := release{Tag: "v5.0.0", Published: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
+	want := Release{Tag: "v5.0.0", Published: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
 	if rel.Tag != want.Tag || !rel.Published.Equal(want.Published) {
 		t.Errorf("got %+v, want %+v", rel, want)
 	}
-	if _, err := a.LatestRelease("actions/none"); !errors.Is(err, errNotFound) {
+	if _, err := a.LatestRelease("actions/none"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want errNotFound", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestRESTCommit(t *testing.T) {
 		t.Errorf("got %+v", c)
 	}
 	for _, ref := range []string{shaB, shaC} {
-		if _, err := a.Commit("actions/checkout", ref); !errors.Is(err, errNotFound) {
+		if _, err := a.Commit("actions/checkout", ref); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Commit(%s) returned %v, want errNotFound", ref, err)
 		}
 	}
@@ -129,7 +129,7 @@ func TestRESTServerErrorIsNotNotFound(t *testing.T) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"message": "API rate limit exceeded"})
 	})
 	_, err := a.LatestRelease("actions/checkout")
-	if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), "rate limit") {
+	if err == nil || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "rate limit") {
 		t.Errorf("got %v, want a rate limit error", err)
 	}
 }
@@ -153,7 +153,7 @@ func TestRESTListDir(t *testing.T) {
 	if want := []string{".github/workflows/ci.yml", ".github/workflows/release.yaml"}; !slices.Equal(paths, want) {
 		t.Errorf("got %v, want %v", paths, want)
 	}
-	if _, err := a.ListDir("owner/other", ".github/workflows"); !errors.Is(err, errNotFound) {
+	if _, err := a.ListDir("owner/other", ".github/workflows"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want errNotFound", err)
 	}
 }
@@ -191,7 +191,7 @@ func TestRESTGetAndPutFile(t *testing.T) {
 	if string(content) != sampleWorkflow || sha != "blob-sha" {
 		t.Errorf("got %q, %q", content, sha)
 	}
-	if _, _, err := a.GetFile("owner/repo", ".github/workflows/missing.yml"); !errors.Is(err, errNotFound) {
+	if _, _, err := a.GetFile("owner/repo", ".github/workflows/missing.yml"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want errNotFound", err)
 	}
 
@@ -225,7 +225,7 @@ func TestAnonymousClient(t *testing.T) {
 	if rel.Tag != "v5.0.0" || !rel.Published.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("got %+v", rel)
 	}
-	if _, err := a.LatestRelease("actions/none"); !errors.Is(err, errNotFound) {
+	if _, err := a.LatestRelease("actions/none"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want errNotFound", err)
 	}
 }
@@ -252,7 +252,7 @@ func TestRESTListRuns(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs})
 	})
-	runs, err := a.ListRuns("owner/repo", runFilter{Workflow: "ci.yml", Branch: "main", Status: "failure"}, 3)
+	runs, err := a.ListRuns("owner/repo", RunFilter{Workflow: "ci.yml", Branch: "main", Status: "failure"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestRESTListRuns(t *testing.T) {
 		t.Errorf("queries = %q, want %q", queries, want)
 	}
 
-	if _, err := a.ListRuns("owner/other", runFilter{}, 10); !errors.Is(err, errNotFound) {
+	if _, err := a.ListRuns("owner/other", RunFilter{}, 10); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown repo: err = %v, want errNotFound", err)
 	}
 }
@@ -280,7 +280,7 @@ func TestRESTListRunsPages(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs})
 	})
-	runs, err := a.ListRuns("owner/repo", runFilter{}, 150)
+	runs, err := a.ListRuns("owner/repo", RunFilter{}, 150)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestRESTJobLogFollowsRedirectWithoutToken(t *testing.T) {
 		t.Errorf("log = %q, %v", content, err)
 	}
 
-	if _, err := a.JobLog("owner/repo", 8); !errors.Is(err, errNotFound) {
+	if _, err := a.JobLog("owner/repo", 8); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing log: err = %v, want errNotFound", err)
 	}
 }
