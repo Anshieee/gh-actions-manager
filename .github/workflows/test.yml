@@ -1,0 +1,49 @@
+# Checks every pull request and every push to master: formatting, go vet, the tests (with the race detector, for the
+# concurrent lookups) and the build.
+
+name: Test
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A new push to a pull request makes its earlier runs moot; every commit to master is still checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [[ -n $unformatted ]]; then
+            echo "::error::These files need gofmt -w:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: |
+          go vet ./...
+          # scripts/demo is a module of its own, which ./... leaves out
+          (cd scripts/demo && go vet ./...)
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Build
+        run: go build -o gh-actions-manager . && ./gh-actions-manager --version
