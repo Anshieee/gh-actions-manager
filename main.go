@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/term"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 )
 
 // currentVersion is the version of the extension. Bump it, and add a CHANGELOG entry, when releasing.
@@ -37,10 +39,10 @@ func buildVersion() string {
 func main() {
 	t := term.FromEnv()
 	errColor := term.IsColorForced() || (!term.IsColorDisabled() && term.IsTerminal(os.Stderr))
-	a := newApp(t.Out(), t.ErrOut(), t.IsColorEnabled(), errColor)
-	a.interactive = t.IsTerminalOutput() && term.IsTerminal(os.Stdin)
-	if err := a.execute(normalizeLegacyArgs(os.Args[1:])); err != nil {
-		fmt.Fprintln(a.stderr, a.errColor.style("Error: "+err.Error(), red))
+	a := cmdutil.New(t.Out(), t.ErrOut(), t.IsColorEnabled(), errColor)
+	a.Interactive = t.IsTerminalOutput() && term.IsTerminal(os.Stdin)
+	if err := execute(a, normalizeLegacyArgs(os.Args[1:])); err != nil {
+		fmt.Fprintln(a.Stderr, a.ErrColor.Style("Error: "+err.Error(), cmdutil.Red))
 		os.Exit(1)
 	}
 }

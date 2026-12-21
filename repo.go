@@ -7,11 +7,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
@@ -30,12 +30,6 @@ type repository interface {
 	ResolveWorkflow(arg string) string
 }
 
-var remoteRepoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`)
-
-func isRemoteRepoName(s string) bool {
-	return remoteRepoPattern.MatchString(s) && !strings.HasSuffix(s, "/.") && !strings.HasSuffix(s, "/..")
-}
-
 // openRepo opens a local directory (the enclosing git repository's root, if there is one) or an OWNER/REPO.
 // getAPI is only called for remote repositories.
 func openRepo(arg string, getAPI func() (github.API, error)) (repository, error) {
@@ -44,14 +38,14 @@ func openRepo(arg string, getAPI func() (github.API, error)) (repository, error)
 		if err != nil {
 			return nil, err
 		}
-		if root := findGitRoot(dir); root != "" {
+		if root := cmdutil.FindGitRoot(dir); root != "" {
 			return localRepo{root: root}, nil
 		}
-		if !isRemoteRepoName(arg) {
+		if !cmdutil.IsRemoteRepoName(arg) {
 			return localRepo{root: dir}, nil
 		}
 	}
-	if !isRemoteRepoName(arg) {
+	if !cmdutil.IsRemoteRepoName(arg) {
 		return nil, fmt.Errorf("%s is neither a local directory nor a repository in OWNER/REPO format", arg)
 	}
 	api, err := getAPI()
@@ -64,20 +58,6 @@ func openRepo(arg string, getAPI func() (github.API, error)) (repository, error)
 		return nil, err
 	}
 	return &remoteRepo{name: arg, api: api, shas: make(map[string]string)}, nil
-}
-
-// findGitRoot returns the closest directory at or above dir that contains .git, or "" if there is none.
-func findGitRoot(dir string) string {
-	for {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
 }
 
 func isYAMLFile(name string) bool {

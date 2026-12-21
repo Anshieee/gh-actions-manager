@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
@@ -25,13 +26,13 @@ type actionVersion struct {
 type updater struct {
 	api       github.API
 	majorOnly bool
-	log       *logger
+	log       *cmdutil.Logger
 
 	releases memo[*github.Release] // OWNER/REPO -> latest release, nil when the repo has none
 	commits  memo[*github.Commit]  // OWNER/REPO@ref -> commit, nil when it doesn't exist
 }
 
-func newUpdater(api github.API, majorOnly bool, log *logger) *updater {
+func newUpdater(api github.API, majorOnly bool, log *cmdutil.Logger) *updater {
 	return &updater{api: api, majorOnly: majorOnly, log: log}
 }
 

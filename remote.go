@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	ghrepo "github.com/cli/go-gh/v2/pkg/repository"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 )
 
 // githubRepoName returns the OWNER/REPO that arg names on host. arg is what --repo takes: OWNER/REPO, or a local
@@ -18,7 +20,7 @@ import (
 func githubRepoName(arg, host string) (string, error) {
 	info, err := os.Stat(arg)
 	if err != nil || !info.IsDir() {
-		if isRemoteRepoName(arg) {
+		if cmdutil.IsRemoteRepoName(arg) {
 			return arg, nil
 		}
 		return "", fmt.Errorf("%s is neither a local directory nor a repository in OWNER/REPO format", arg)
@@ -27,9 +29,9 @@ func githubRepoName(arg, host string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root := findGitRoot(dir)
+	root := cmdutil.FindGitRoot(dir)
 	if root == "" {
-		if isRemoteRepoName(arg) {
+		if cmdutil.IsRemoteRepoName(arg) {
 			return arg, nil
 		}
 		return "", fmt.Errorf("%s is not in a git repository, use --repo OWNER/REPO", dir)

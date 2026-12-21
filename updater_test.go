@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github/githubtest"
 )
@@ -98,7 +99,7 @@ func TestOwnerRepo(t *testing.T) {
 }
 
 func testUpdater(api github.API, majorOnly bool) *updater {
-	return newUpdater(api, majorOnly, &logger{w: io.Discard})
+	return newUpdater(api, majorOnly, cmdutil.NewLogger(io.Discard, false))
 }
 
 func assertLatest(t *testing.T, u *updater, uses, want string) {

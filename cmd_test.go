@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github/githubtest"
 )
@@ -23,19 +24,19 @@ type cmdResult struct {
 func runCmd(t *testing.T, api *githubtest.Fake, resolvedToken string, args ...string) cmdResult {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	a := newApp(&stdout, &stderr, false, false)
-	a.resolveToken = func(flagToken string) (string, string) {
+	a := cmdutil.New(&stdout, &stderr, false, false)
+	a.ResolveToken = func(flagToken string) (string, string) {
 		if flagToken != "" {
 			return flagToken, "github.com"
 		}
 		return resolvedToken, "github.com"
 	}
 	var res cmdResult
-	a.newAPI = func(token, host string) (github.API, error) {
+	a.NewAPI = func(token, host string) (github.API, error) {
 		res.tokenUsed, res.apiCreated = token, true
 		return api, nil
 	}
-	res.err = a.execute(normalizeLegacyArgs(args))
+	res.err = execute(a, normalizeLegacyArgs(args))
 	res.stdout, res.stderr = stdout.String(), stderr.String()
 	return res
 }

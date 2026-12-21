@@ -8,85 +8,20 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/spf13/cobra"
 
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
 const defaultCommitMsg = "chore(ci):update actions"
 
-const tokenNotProvidedMsg = `GitHub connection token not provided.
-You might not be able to make the changes to remote repositories, and you will hit API rate limits quickly.
-You can provide it using the GH_TOKEN/GITHUB_TOKEN environment variables, the --github-token option,
-or by logging in with "gh auth login".`
-
-// app holds the global options and dependencies shared by all commands.
-type app struct {
-	stdout, stderr io.Writer
-	color          styler // for stdout
-	errColor       styler // for stderr
-	log            *logger
-	// interactive is set when stdin and stdout are a terminal, which the runs view needs.
-	interactive bool
-
-	verbose   int
-	repoArg   string
-	token     string
-	majorOnly bool
-
-	// resolveToken returns the token to use (flagToken when set) and the GitHub host it is for.
-	resolveToken func(flagToken string) (token, host string)
-	newAPI       func(token, host string) (github.API, error)
-
-	apiOnce sync.Once
-	api     github.API
-	apiErr  error
-	apiHost string // the GitHub host api is for
-}
-
-func newApp(stdout, stderr io.Writer, color, errColor bool) *app {
-	return &app{
-		stdout:       stdout,
-		stderr:       stderr,
-		color:        styler(color),
-		errColor:     styler(errColor),
-		log:          &logger{w: stderr, level: levelWarn, color: styler(errColor)},
-		resolveToken: resolveToken,
-		newAPI:       github.New,
-	}
-}
-
-// resolveToken uses, in order: --github-token, GH_TOKEN/GITHUB_TOKEN, gh's config and `gh auth token`.
-func resolveToken(flagToken string) (string, string) {
-	host, _ := auth.DefaultHost()
-	if flagToken != "" {
-		return flagToken, host
-	}
-	token, _ := auth.TokenForHost(host)
-	return token, host
-}
-
-// github returns the API client, creating it on first use so that local-only commands never need a token.
-func (a *app) github() (github.API, error) {
-	a.apiOnce.Do(func() {
-		token, host := a.resolveToken(a.token)
-		if token == "" {
-			fmt.Fprintln(a.stderr, a.errColor.style(tokenNotProvidedMsg, yellow))
-		}
-		a.apiHost = host
-		a.api, a.apiErr = a.newAPI(token, host)
-	})
-	return a.api, a.apiErr
-}
-
-func (a *app) execute(args []string) error {
-	root := a.newRootCmd()
+func execute(a *cmdutil.App, args []string) error {
+	root := newRootCmd(a)
 	root.SetArgs(args)
 	return root.Execute()
 }
@@ -102,7 +37,7 @@ func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 	cmd.Flags().StringVar(&opts.commitMsg, "commit-msg", defaultCommitMsg, "Commit message, only used for remote repos")
 }
 
-func (a *app) newRootCmd() *cobra.Command {
+func newRootCmd(a *cmdutil.App) *cobra.Command {
 	var updateOpts updateOptions
 	var rootOpts, runsOpts runsOptions
 	root := &cobra.Command{
@@ -117,16 +52,8 @@ Without a command, the runs view opens, as with runs, and takes its flags.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		PersistentPreRun: func(*cobra.Command, []string) {
-			switch {
-			case a.verbose >= 2:
-				a.log.level = levelDebug
-			case a.verbose == 1:
-				a.log.level = levelInfo
-			}
-		},
 		RunE: func(*cobra.Command, []string) error {
-			err := a.runRuns(rootOpts)
+			err := runRuns(a, rootOpts)
 			if errors.Is(err, errNoTerminal) {
 				return errors.New("without a command, gh actions-manager opens the runs view, which needs a terminal; " +
 					"to check actions for updates, run gh actions-manager update-actions")
@@ -134,28 +61,22 @@ Without a command, the runs view opens, as with runs, and takes its flags.`,
 			return err
 		},
 	}
-	root.SetOut(a.stdout)
-	root.SetErr(a.stderr)
+	root.SetOut(a.Stdout)
+	root.SetErr(a.Stderr)
 	root.SetVersionTemplate("gh actions-manager {{.Version}}\n")
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return fmt.Errorf("%w\nRun '%s --help' for usage", err, c.CommandPath())
 	})
 
-	flags := root.PersistentFlags()
-	flags.CountVarP(&a.verbose, "verbose", "v", "Increase verbosity: -v shows progress, -vv debug details")
-	flags.StringVar(&a.repoArg, "repo", ".", "Repository to analyze, a local directory or OWNER/REPO")
-	flags.StringVar(&a.token, "github-token", "",
-		`GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"`)
-	flags.BoolVarP(&a.majorOnly, "major-only", "m", false,
-		"Update major versions only, e.g., v1.2.3 will not be upgraded to v1.2.4 but to v2")
+	a.AddGlobalFlags(root)
 	addRunsFlags(root, &rootOpts)
 
 	updateCmd := &cobra.Command{
 		Use:   "update-actions",
 		Short: "Show actions that have updates in repository workflows, and optionally update them",
 		Args:  cobra.NoArgs,
-		RunE:  func(*cobra.Command, []string) error { return a.runUpdateActions(updateOpts) },
+		RunE:  func(*cobra.Command, []string) error { return runUpdateActions(a, updateOpts) },
 	}
 	addUpdateFlags(updateCmd, &updateOpts)
 
@@ -166,14 +87,14 @@ Without a command, the runs view opens, as with runs, and takes its flags.`,
 
 WORKFLOW is a path to the workflow file, or its file name in .github/workflows.`,
 		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error { return a.runListActions(args[0]) },
+		RunE: func(_ *cobra.Command, args []string) error { return runListActions(a, args[0]) },
 	}
 
 	listWorkflowsCmd := &cobra.Command{
 		Use:   "list-workflows",
 		Short: "List workflows in repository",
 		Args:  cobra.NoArgs,
-		RunE:  func(*cobra.Command, []string) error { return a.runListWorkflows() },
+		RunE:  func(*cobra.Command, []string) error { return runListWorkflows(a) },
 	}
 
 	runsCmd := &cobra.Command{
@@ -187,7 +108,7 @@ The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which 
   gh actions-manager runs --branch main --workflow ci.yml
   gh actions-manager --repo cli/cli runs --status failure`,
 		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return a.runRuns(runsOpts) },
+		RunE: func(*cobra.Command, []string) error { return runRuns(a, runsOpts) },
 	}
 	addRunsFlags(runsCmd, &runsOpts)
 
@@ -216,21 +137,21 @@ func addRunsFlags(cmd *cobra.Command, opts *runsOptions) {
 // errNoTerminal is the error of the runs view without a terminal.
 var errNoTerminal = errors.New("the runs view needs a terminal; in scripts, use gh run list and gh run view")
 
-func (a *app) runRuns(opts runsOptions) error {
+func runRuns(a *cmdutil.App, opts runsOptions) error {
 	if opts.limit < 1 {
 		return fmt.Errorf("--limit must be at least 1, got %d", opts.limit)
 	}
 	if opts.interval < 0 {
 		return fmt.Errorf("--interval can't be negative, got %s", opts.interval)
 	}
-	if !a.interactive {
+	if !a.Interactive {
 		return errNoTerminal
 	}
-	gh, err := a.github()
+	gh, err := a.GitHub()
 	if err != nil {
 		return err
 	}
-	repo, err := githubRepoName(a.repoArg, a.apiHost)
+	repo, err := githubRepoName(a.RepoArg, a.APIHost())
 	if err != nil {
 		return err
 	}
@@ -255,17 +176,17 @@ func (a *app) runRuns(opts runsOptions) error {
 	return err
 }
 
-func (a *app) openRepo() (repository, error) {
-	repo, err := openRepo(a.repoArg, a.github)
+func openRepoArg(a *cmdutil.App) (repository, error) {
+	repo, err := openRepo(a.RepoArg, a.GitHub)
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintln(a.stderr, a.errColor.style("GitHub Actions CLI, scanning repo in "+repo.String(), green, bold))
+	fmt.Fprintln(a.Stderr, a.ErrColor.Style("GitHub Actions CLI, scanning repo in "+repo.String(), cmdutil.Green, cmdutil.Bold))
 	return repo, nil
 }
 
 // loadWorkflows reads and parses all workflows of a repository, skipping those that can't be read or parsed.
-func (a *app) loadWorkflows(repo repository) ([]workflow, error) {
+func loadWorkflows(a *cmdutil.App, repo repository) ([]workflow, error) {
 	paths, err := repo.WorkflowPaths()
 	if err != nil {
 		return nil, err
@@ -274,7 +195,7 @@ func (a *app) loadWorkflows(repo repository) ([]workflow, error) {
 	for _, p := range paths {
 		content, err := repo.ReadWorkflow(p)
 		if errors.Is(err, fs.ErrNotExist) {
-			a.log.Warnf("Workflow %s not found in %s", p, repo)
+			a.Log.Warnf("Workflow %s not found in %s", p, repo)
 			continue
 		}
 		if err != nil {
@@ -282,7 +203,7 @@ func (a *app) loadWorkflows(repo repository) ([]workflow, error) {
 		}
 		name, uses, err := parseWorkflow(content)
 		if err != nil {
-			a.log.Warnf("Skipping %s, it is not a valid workflow: %v", p, err)
+			a.Log.Warnf("Skipping %s, it is not a valid workflow: %v", p, err)
 			continue
 		}
 		if name == "" {
@@ -293,23 +214,23 @@ func (a *app) loadWorkflows(repo repository) ([]workflow, error) {
 	return workflows, nil
 }
 
-func (a *app) runListWorkflows() error {
-	repo, err := a.openRepo()
+func runListWorkflows(a *cmdutil.App) error {
+	repo, err := openRepoArg(a)
 	if err != nil {
 		return err
 	}
-	workflows, err := a.loadWorkflows(repo)
+	workflows, err := loadWorkflows(a, repo)
 	if err != nil {
 		return err
 	}
 	for _, wf := range workflows {
-		fmt.Fprintf(a.stdout, "%s - %s\n", wf.Path, wf.Name)
+		fmt.Fprintf(a.Stdout, "%s - %s\n", wf.Path, wf.Name)
 	}
 	return nil
 }
 
-func (a *app) runListActions(arg string) error {
-	repo, err := a.openRepo()
+func runListActions(a *cmdutil.App, arg string) error {
+	repo, err := openRepoArg(a)
 	if err != nil {
 		return err
 	}
@@ -327,25 +248,25 @@ func (a *app) runListActions(arg string) error {
 		return fmt.Errorf("%s is not a valid workflow: %w", p, err)
 	}
 	for _, u := range uses {
-		fmt.Fprintln(a.stdout, u)
+		fmt.Fprintln(a.Stdout, u)
 	}
 	return nil
 }
 
-func (a *app) runUpdateActions(opts updateOptions) error {
-	repo, err := a.openRepo()
+func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
+	repo, err := openRepoArg(a)
 	if err != nil {
 		return err
 	}
-	workflows, err := a.loadWorkflows(repo)
+	workflows, err := loadWorkflows(a, repo)
 	if err != nil {
 		return err
 	}
 	if len(workflows) == 0 {
-		fmt.Fprintf(a.stderr, "No workflows found in %s\n", repo)
+		fmt.Fprintf(a.Stderr, "No workflows found in %s\n", repo)
 		return nil
 	}
-	a.log.Infof("Found %d workflows in %s", len(workflows), repo)
+	a.Log.Infof("Found %d workflows in %s", len(workflows), repo)
 
 	var refs, names []string
 	seenRefs, seenNames := make(map[string]bool), make(map[string]bool)
@@ -362,13 +283,13 @@ func (a *app) runUpdateActions(opts updateOptions) error {
 			}
 		}
 	}
-	a.log.Infof("Found %d actions in workflows: %s", len(names), strings.Join(names, ", "))
+	a.Log.Infof("Found %d actions in workflows: %s", len(names), strings.Join(names, ", "))
 
-	gh, err := a.github()
+	gh, err := a.GitHub()
 	if err != nil {
 		return err
 	}
-	latest, err := newUpdater(gh, a.majorOnly, a.log).latestVersions(refs)
+	latest, err := newUpdater(gh, a.MajorOnly, a.Log).latestVersions(refs)
 	if err != nil {
 		return err
 	}
@@ -383,7 +304,7 @@ func (a *app) runUpdateActions(opts updateOptions) error {
 			versions[wf.Path] = append(versions[wf.Path], actionVersion{Name: name, Current: current, Latest: latest[u]})
 		}
 	}
-	a.printVersions(workflows, versions)
+	printVersions(a, workflows, versions)
 
 	if !opts.update {
 		return nil
@@ -399,18 +320,18 @@ func (a *app) runUpdateActions(opts updateOptions) error {
 		}
 		updated++
 		if repo.IsRemote() {
-			fmt.Fprintln(a.stdout, a.color.style(fmt.Sprintf("Committed changes to workflow in %s:%s", repo, wf.Path), cyan))
+			fmt.Fprintln(a.Stdout, a.Color.Style(fmt.Sprintf("Committed changes to workflow in %s:%s", repo, wf.Path), cmdutil.Cyan))
 		} else {
-			fmt.Fprintln(a.stdout, a.color.style("Updated workflow in "+wf.Path, cyan))
+			fmt.Fprintln(a.Stdout, a.Color.Style("Updated workflow in "+wf.Path, cmdutil.Cyan))
 		}
 	}
 	if updated == 0 {
-		fmt.Fprintln(a.stdout, "All actions are up to date, nothing to update")
+		fmt.Fprintln(a.Stdout, "All actions are up to date, nothing to update")
 	}
 	return nil
 }
 
-func (a *app) printVersions(workflows []workflow, versions map[string][]actionVersion) {
+func printVersions(a *cmdutil.App, workflows []workflow, versions map[string][]actionVersion) {
 	nameWidth, versionWidth := 0, 0
 	for _, actions := range versions {
 		for _, v := range actions {
@@ -419,18 +340,18 @@ func (a *app) printVersions(workflows []workflow, versions map[string][]actionVe
 		}
 	}
 	for _, wf := range workflows {
-		fmt.Fprintln(a.stdout, a.color.style(wf.Path+" (", brightBlue)+a.color.style(wf.Name, brightCyan)+
-			a.color.style("):", brightBlue))
+		fmt.Fprintln(a.Stdout, a.Color.Style(wf.Path+" (", cmdutil.BrightBlue)+a.Color.Style(wf.Name, cmdutil.BrightCyan)+
+			a.Color.Style("):", cmdutil.BrightBlue))
 		for _, v := range versions[wf.Path] {
 			line := fmt.Sprintf("\t%-*s %*s", nameWidth+5, v.Name, versionWidth+2, v.Current)
 			if v.Latest != "" {
-				color := cyan
+				color := cmdutil.Cyan
 				if major(v.Latest) != major(v.Current) {
-					color = red
+					color = cmdutil.Red
 				}
-				line += " ==> " + a.color.style(v.Latest, color)
+				line += " ==> " + a.Color.Style(v.Latest, color)
 			}
-			fmt.Fprintln(a.stdout, line)
+			fmt.Fprintln(a.Stdout, line)
 		}
 	}
 }
