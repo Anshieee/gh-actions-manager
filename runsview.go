@@ -247,6 +247,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, nil
 	case tea.KeyPressMsg:
 		return v, v.handleKey(msg)
+	case tea.MouseClickMsg:
+		return v, v.handleClick(tea.Mouse(msg))
 	case runsMsg:
 		return v, v.runsLoaded_(msg)
 	case jobsMsg:
@@ -546,6 +548,28 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	default:
 		return v.handleLogKey(key)
 	}
+}
+
+// handleClick focuses the pane clicked. A click closes the keys, and is ignored while the search input has the
+// keyboard.
+func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
+	if m.Button != tea.MouseLeft {
+		return nil
+	}
+	v.status = ""
+	switch {
+	case v.searching:
+		return nil
+	case v.help:
+		v.help = false
+		return nil
+	}
+	p, _, _, ok := v.paneAt(m.X, m.Y)
+	if !ok {
+		return nil
+	}
+	v.setFocus(p)
+	return nil
 }
 
 func (v *runsView) setFocus(p pane) {

@@ -121,6 +121,18 @@ func (tv *testView) press(keys ...string) {
 	}
 }
 
+// click sends a left click at a cell of the screen.
+func (tv *testView) click(x, y int) {
+	tv.t.Helper()
+	tv.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+}
+
+// wheel sends a turn of the mouse wheel at a cell of the screen.
+func (tv *testView) wheel(x, y int, button tea.MouseButton) {
+	tv.t.Helper()
+	tv.send(tea.MouseWheelMsg{X: x, Y: y, Button: button})
+}
+
 func (tv *testView) typeText(text string) {
 	tv.t.Helper()
 	for _, r := range text {
@@ -422,6 +434,73 @@ func TestRunsViewLayouts(t *testing.T) {
 	tv.press("q")
 	if !tv.quit {
 		t.Error("q should quit")
+	}
+}
+
+func TestRunsViewPaneAt(t *testing.T) {
+	for _, tc := range []struct {
+		w, h     int
+		zoomLog  bool
+		x, y     int
+		pane     pane
+		col, row int
+		ok       bool
+	}{
+		{140, 30, false, 1, 2, paneRuns, 0, 0, true},
+		{140, 30, false, 0, 16, paneJobs, -1, -1, true}, // the jobs pane's corner
+		{140, 30, false, 57, 2, paneLog, 0, 0, true},    // the log is beside, from x 56
+		{140, 30, false, 10, 0, 0, 0, 0, false},         // header
+		{140, 30, false, 10, 29, 0, 0, 0, false},        // footer
+		{80, 30, false, 5, 10, paneJobs, 4, 0, true},    // stacked: runs 8 lines, jobs 7, log 13
+		{80, 30, false, 5, 16, paneLog, 4, -1, true},
+		{80, 30, true, 5, 2, paneLog, 4, 0, true}, // zoomed: the log fills the body
+	} {
+		t.Run(fmt.Sprintf("%dx%d zoom=%v at %d,%d", tc.w, tc.h, tc.zoomLog, tc.x, tc.y), func(t *testing.T) {
+			tv := newTestView(t, newTestRunsAPI(), tc.w, tc.h)
+			if tc.zoomLog {
+				tv.press("tab", "tab", "z")
+			}
+			p, col, row, ok := tv.paneAt(tc.x, tc.y)
+			if ok != tc.ok || (ok && (p != tc.pane || col != tc.col || row != tc.row)) {
+				t.Errorf("paneAt = pane %d, col %d, row %d, %v; want pane %d, col %d, row %d, %v",
+					p, col, row, ok, tc.pane, tc.col, tc.row, tc.ok)
+			}
+		})
+	}
+}
+
+func TestRunsViewClickFocusesPanes(t *testing.T) {
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	if mode := tv.View().MouseMode; mode != tea.MouseModeCellMotion {
+		t.Errorf("mouse mode = %v, want cell motion", mode)
+	}
+	tv.status = "Opening"
+	tv.click(80, 10)
+	if tv.focus != paneLog || tv.status != "" {
+		t.Errorf("after a click in the log: focus %d, status %q", tv.focus, tv.status)
+	}
+	tv.click(10, 16) // the jobs pane's top border
+	if tv.focus != paneJobs || tv.selectedJobName() != "test" {
+		t.Errorf("after a click on the jobs' border: focus %d, selected %q", tv.focus, tv.selectedJobName())
+	}
+	tv.click(10, 0) // the header
+	if tv.focus != paneJobs {
+		t.Errorf("a click on the header moved the focus to %d", tv.focus)
+	}
+	tv.send(tea.MouseClickMsg{X: 80, Y: 10, Button: tea.MouseRight})
+	if tv.focus != paneJobs {
+		t.Errorf("a right click moved the focus to %d", tv.focus)
+	}
+	tv.press("?")
+	tv.click(80, 10)
+	if tv.help || tv.focus != paneJobs {
+		t.Errorf("a click on the keys: help %v, focus %d; want them closed, the focus unchanged", tv.help, tv.focus)
+	}
+	tv.click(80, 10)
+	tv.press("/")
+	tv.click(10, 3)
+	if !tv.searching || tv.focus != paneLog {
+		t.Errorf("a click while searching: searching %v, focus %d", tv.searching, tv.focus)
 	}
 }
 

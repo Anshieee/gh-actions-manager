@@ -170,9 +170,32 @@ func (v *runsView) innerHeight(p pane) int {
 	return max(0, r.h-2)
 }
 
+// paneAt returns the pane drawn at a cell of the screen, and where the cell is inside the pane's border: (0, 0) is
+// its first content cell, -1 or the inner size its border. ok is false off every pane, on the header and the footer.
+func (v *runsView) paneAt(x, y int) (p pane, col, row int, ok bool) {
+	l := v.layout()
+	type placed struct {
+		p    pane
+		r    rect
+		x, y int // the top-left corner
+	}
+	// The body starts under the header line.
+	panes := []placed{{paneRuns, l.runs, 0, 1}, {paneJobs, l.jobs, 0, 1 + l.runs.h}, {paneLog, l.log, l.runs.w, 1}}
+	if !l.side {
+		panes[2] = placed{paneLog, l.log, 0, 1 + l.runs.h + l.jobs.h}
+	}
+	for _, pl := range panes {
+		if x >= pl.x && x < pl.x+pl.r.w && y >= pl.y && y < pl.y+pl.r.h {
+			return pl.p, x - pl.x - 1, y - pl.y - 1, true
+		}
+	}
+	return 0, 0, 0, false
+}
+
 func (v *runsView) View() tea.View {
 	view := tea.NewView(v.render())
 	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion // text is selected with shift+drag, or option+drag on macOS
 	view.WindowTitle = "Actions · " + v.repo
 	return view
 }
