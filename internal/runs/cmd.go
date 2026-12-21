@@ -49,7 +49,8 @@ type Options struct {
 func AddFlags(cmd *cobra.Command, opts *Options) {
 	flags := cmd.Flags()
 	flags.StringVarP(&opts.filter.Branch, "branch", "b", "", "Show the runs of a branch")
-	flags.StringVarP(&opts.filter.Workflow, "workflow", "w", "", "Show the runs of a workflow, by file name (ci.yml) or ID")
+	flags.StringVarP(&opts.filter.Workflow, "workflow", "w", "",
+		"Show the runs of a workflow, by file name (ci.yml) or ID")
 	flags.StringVarP(&opts.filter.Event, "event", "e", "", "Show the runs triggered by an event, e.g. push")
 	flags.StringVarP(&opts.filter.Status, "status", "s", "",
 		"Show the runs with a status or conclusion, e.g. in_progress or failure")

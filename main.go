@@ -1,5 +1,6 @@
-// Command gh-actions-manager is a GitHub CLI extension that finds outdated actions in GitHub Actions workflows and
-// updates them, in local clones or remote repositories. Install it with:
+// Command gh-actions-manager is a GitHub CLI extension that browses a repository's workflow runs and their logs, and
+// finds outdated actions in GitHub Actions workflows and updates them, in local clones or remote repositories.
+// Install it with:
 //
 //	gh extension install dsoftwareinc/gh-actions-manager
 package main

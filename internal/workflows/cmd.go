@@ -62,7 +62,8 @@ func openRepoArg(a *cmdutil.App) (repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintln(a.Stderr, a.ErrColor.Style("GitHub Actions CLI, scanning repo in "+repo.String(), cmdutil.Green, cmdutil.Bold))
+	fmt.Fprintln(a.Stderr,
+		a.ErrColor.Style("GitHub Actions CLI, scanning repo in "+repo.String(), cmdutil.Green, cmdutil.Bold))
 	return repo, nil
 }
 
@@ -201,7 +202,8 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 		}
 		updated++
 		if repo.IsRemote() {
-			fmt.Fprintln(a.Stdout, a.Color.Style(fmt.Sprintf("Committed changes to workflow in %s:%s", repo, wf.Path), cmdutil.Cyan))
+			msg := fmt.Sprintf("Committed changes to workflow in %s:%s", repo, wf.Path)
+			fmt.Fprintln(a.Stdout, a.Color.Style(msg, cmdutil.Cyan))
 		} else {
 			fmt.Fprintln(a.Stdout, a.Color.Style("Updated workflow in "+wf.Path, cmdutil.Cyan))
 		}

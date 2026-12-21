@@ -11,12 +11,14 @@ import (
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/workflows"
 )
 
+// execute runs the command args name.
 func execute(a *cmdutil.App, args []string) error {
 	root := newRootCmd(a)
 	root.SetArgs(args)
 	return root.Execute()
 }
 
+// newRootCmd returns the root command, gh actions-manager, with every feature's commands under it.
 func newRootCmd(a *cmdutil.App) *cobra.Command {
 	var rootOpts runs.Options
 	root := &cobra.Command{
