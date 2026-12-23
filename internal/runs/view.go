@@ -87,6 +87,10 @@ type runsView struct {
 	deployments map[int64]deploymentsSnapshot // run ID -> what it waits for
 	approval    *approval                     // the prompt that has the keyboard, nil if none
 
+	window        window            // the window over the panes, which has the keyboard, nil if none
+	seen          seenValues        // what completes the windows' text fields
+	workflowNames map[string]string // workflow ID -> its file name, else its name, for the header
+
 	search    textinput.Model
 	searching bool // the search input has the keyboard
 
@@ -170,8 +174,9 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		file:      newTextPane(),
 		files:     map[fileKey]*workflowFile{},
 
-		deployments: map[int64]deploymentsSnapshot{},
-		search:      search,
+		deployments:   map[int64]deploymentsSnapshot{},
+		workflowNames: map[string]string{},
+		search:        search,
 	}
 }
 
@@ -273,6 +278,9 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, nil
 	case reviewedMsg:
 		return v, v.reviewed(msg)
+	case workflowsMsg:
+		v.workflowsLoaded(msg)
+		return v, nil
 	case fileMsg:
 		return v, v.fileLoaded(msg)
 	case loadMsg:
@@ -294,6 +302,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.search, cmd = v.search.Update(msg)
 	case v.approval != nil:
 		v.approval.comment, cmd = v.approval.comment.Update(msg)
+	case v.window != nil && v.window.form() != nil:
+		cmd = v.window.form().update(msg)
 	}
 	return v, cmd
 }
@@ -307,6 +317,7 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 		v.runsErr = msg.err
 		return nil
 	}
+	v.seen.add(msg.runs)
 	selected, hadSelection := v.selectedRun()
 	v.runs, v.runsLoaded, v.runsErr, v.refreshedAt = msg.runs, true, nil, v.now()
 	v.runList.index = 0
@@ -401,6 +412,7 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 }
 
 func (v *runsView) clearJobs() {
+	v.seq[paneRuns]++
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsLoading, v.jobsErr = 0, nil, false, false, nil
 	v.rows, v.jobList = nil, listCursor{}
 	v.jobSelectionChanged()
@@ -530,6 +542,9 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.approval != nil {
 		return v.handleApprovalKey(msg)
 	}
+	if v.window != nil {
+		return v.window.handleKey(msg)
+	}
 	if key == "ctrl+c" || key == "q" {
 		return tea.Quit
 	}
@@ -589,7 +604,7 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	}
 	v.status = ""
 	switch {
-	case v.searching || v.approval != nil:
+	case v.searching || v.approval != nil || v.window != nil:
 		return nil
 	case v.help:
 		v.help = false
@@ -624,6 +639,9 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 	}
 	if v.help {
 		v.scrollHelp(3 * delta)
+		return nil
+	}
+	if v.window != nil {
 		return nil
 	}
 	p, _, _, ok := v.paneAt(m.X, m.Y)
@@ -720,6 +738,8 @@ func (v *runsView) handleRunsKey(key string) tea.Cmd {
 	case "enter", "right", "l":
 		v.setFocus(paneJobs)
 		return nil
+	case "/":
+		return v.openFilter()
 	default:
 		return nil
 	}

@@ -15,6 +15,8 @@
   scrolls on a small window, and takes two columns on a wide one
 - `v` in the `runs` view shows the run's workflow file as it was at the run's commit, at the selected job's definition
 - `a` in the `runs` view approves or rejects the deployments a waiting run waits for, with an optional comment
+- `/` in the runs pane of the `runs` view opens a window to change the filter the flags set: pick a workflow and a
+  status from lists, and complete branches, users and events
 
 ## v2.1.0
 

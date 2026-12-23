@@ -396,3 +396,24 @@ func TestRESTDeployments(t *testing.T) {
 		t.Errorf("refused: %d %q", ErrorStatus(err), ErrorMessage(err))
 	}
 }
+
+func TestRESTListWorkflows(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/workflows" {
+			notFoundHandler(w, r)
+			return
+		}
+		workflows := []map[string]any{{"id": 1, "name": "CI", "path": ".github/workflows/ci.yml", "state": "active"}}
+		if r.URL.Query().Get("page") == "2" {
+			workflows = []map[string]any{{"id": 2, "name": "Old", "state": "disabled_manually"}}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 2, "workflows": workflows})
+	})
+	got, err := a.ListWorkflows("owner/repo")
+	if err != nil || len(got) != 2 || got[0].Path != ".github/workflows/ci.yml" || got[1].State != "disabled_manually" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := a.ListWorkflows("owner/none"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

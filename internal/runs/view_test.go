@@ -66,8 +66,13 @@ type testView struct {
 
 func newTestView(t *testing.T, api *githubtest.Fake, width, height int) *testView {
 	t.Helper()
+	return newTestViewWith(t, api, runsViewOptions{limit: 50}, width, height)
+}
+
+func newTestViewWith(t *testing.T, api *githubtest.Fake, opts runsViewOptions, width, height int) *testView {
+	t.Helper()
 	tv := &testView{t: t}
-	tv.runsView = newRunsView(api, "owner/repo", runsViewOptions{limit: 50})
+	tv.runsView = newRunsView(api, "owner/repo", opts)
 	tv.now = func() time.Time { return at("10:05:00") }
 	tv.loc = time.UTC
 	tv.send(tea.WindowSizeMsg{Width: width, Height: height})

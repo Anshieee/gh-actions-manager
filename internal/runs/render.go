@@ -244,6 +244,9 @@ func (v *runsView) render() string {
 			}
 			body = lipgloss.JoinVertical(lipgloss.Left, parts...)
 		}
+		if v.window != nil {
+			body = drawWindow(v.window, body, v.width, v.height-2)
+		}
 	}
 	return header + "\n" + body + "\n" + footer
 }
@@ -252,8 +255,8 @@ func (v *runsView) renderHeader() string {
 	left := styleBold.Render(" " + v.repo)
 	var filters []string
 	for _, f := range []struct{ name, value string }{
-		{"workflow", v.filter.Workflow}, {"branch", v.filter.Branch}, {"event", v.filter.Event},
-		{"status", v.filter.Status}, {"actor", v.filter.Actor},
+		{"workflow", v.workflowName(v.filter.Workflow)}, {"branch", v.filter.Branch}, {"event", v.filter.Event},
+		{"status", v.filter.Status}, {"user", v.filter.Actor},
 	} {
 		if f.value != "" {
 			filters = append(filters, f.name+":"+f.value)
@@ -289,6 +292,9 @@ func (v *runsView) renderFooter() string {
 	if v.status != "" {
 		return fit(" "+v.status, v.width)
 	}
+	if v.window != nil {
+		return fit("", v.width) // the window has its own hints
+	}
 	return fit(styleFaint.Render(" "+strings.Join(v.hints(), " · ")), v.width)
 }
 
@@ -302,7 +308,7 @@ func (v *runsView) hints() []string {
 		hints = []string{"? or esc close", "shift+drag selects text (option+drag on macOS)", "↑↓ scroll"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
-		hints = []string{"↑↓ select", "enter jobs", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter jobs", "/ filter", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
 	case v.focus == paneJobs:
 		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
 	case v.fileShown:
@@ -369,9 +375,11 @@ func (v *runsView) runsTitle() string {
 func (v *runsView) runLines(r rect) []string {
 	switch {
 	case !v.runsLoaded && v.runsErr != nil:
-		return []string{styleRed.Render(" " + v.runsErr.Error())}
+		return []string{styleRed.Render(" " + v.runsErrorText())}
 	case !v.runsLoaded:
 		return []string{styleFaint.Render(" Loading the runs…")}
+	case len(v.runs) == 0 && v.filter != (github.RunFilter{}):
+		return []string{styleFaint.Render(" No runs match this filter · / to change it")}
 	case len(v.runs) == 0:
 		return []string{styleFaint.Render(" No runs")}
 	}

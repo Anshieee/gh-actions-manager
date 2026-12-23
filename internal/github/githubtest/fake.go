@@ -29,6 +29,7 @@ type Fake struct {
 
 	Deployments map[int64][]github.PendingDeployment // run ID -> what it waits for
 	Reviews     []Review
+	Workflows   map[string][]github.Workflow // repo -> workflows
 }
 
 // Review is a ReviewDeployments call.
@@ -53,6 +54,7 @@ func NewFake() *Fake {
 		calls:    map[string]int{},
 
 		Deployments: map[int64][]github.PendingDeployment{},
+		Workflows:   map[string][]github.Workflow{},
 	}
 }
 
@@ -184,6 +186,22 @@ func (f *Fake) ListRuns(repo string, filter github.RunFilter, limit int) ([]gith
 		return nil, fmt.Errorf("repo %s: %w", repo, github.ErrNotFound)
 	}
 	return runs[:min(len(runs), limit)], nil
+}
+
+// Filters returns the filter of each ListRuns call.
+func (f *Fake) Filters() []github.RunFilter {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]github.RunFilter(nil), f.filters...)
+}
+
+func (f *Fake) ListWorkflows(repo string) ([]github.Workflow, error) {
+	if err := f.record("ListWorkflows"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Workflows[repo], nil
 }
 
 func (f *Fake) ListJobs(repo string, runID int64) ([]github.Job, error) {

@@ -29,6 +29,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"pgup pgdn, g G", "page, first, last"},
 			{"enter", "go to the jobs, or the log"},
 			{"→ ←, l h, space", "show, hide a job's steps"},
+			{"/", "filter the runs (in the runs pane)"},
 		}},
 	}, {
 		{"Log", [][2]string{
