@@ -26,7 +26,7 @@ func NewCmd(a *cmdutil.App) *cobra.Command {
 that refreshes by itself. Press ? in the view for its keys.
 
 The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which GitHub repository it is. In a folder
-that isn't in a git repository, the clones in its sub-folders show as tabs.`,
+that isn't in a git repository, the view shows one of the clones in its sub-folders, and p lists the others.`,
 		Example: `  gh actions-manager runs
   gh actions-manager runs --branch main --workflow ci.yml
   gh actions-manager --repo cli/cli runs --status failure`,
@@ -80,7 +80,7 @@ func Run(a *cmdutil.App, opts Options) error {
 	if err != nil {
 		return err
 	}
-	if len(clones) == 1 { // the tabs say it themselves, so that opening many doesn't wait
+	if len(clones) == 1 { // several say it in their own views, so that opening many doesn't wait
 		if err := gh.CheckRepo(clones[0].repo); errors.Is(err, github.ErrNotFound) {
 			return fmt.Errorf("repository %s not found, or the token can't access it", clones[0].repo)
 		} else if err != nil {
@@ -109,14 +109,14 @@ func Run(a *cmdutil.App, opts Options) error {
 	return err
 }
 
-// newView returns the runs view of a repository, or tabs for several, and the first repository's own view.
+// newView returns the runs view of a repository, or one that switches between several, and the first one's own view.
 func newView(gh github.API, clones []clone, opts runsViewOptions) (tea.Model, *runsView) {
 	if len(clones) == 1 {
 		view := newRunsView(gh, clones[0].repo, opts)
 		return view, view
 	}
-	tabs := newTabsView(gh, clones, opts)
-	return tabs, tabs.tabs[0].view
+	several := newReposView(gh, clones, opts)
+	return several, several.repos[0].view
 }
 
 // repositories returns the repository arg names, as githubRepoName does, or when arg is a folder outside any git

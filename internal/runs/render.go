@@ -279,8 +279,16 @@ func (v *runsView) render() string {
 	return header + "\n" + body + "\n" + footer
 }
 
+// repoTitle is the repository at the start of the header, with an arrow if there are others to choose from.
+func (v *runsView) repoTitle() string {
+	if v.oneOfSeveral {
+		return " " + v.repo + " ▾"
+	}
+	return " " + v.repo
+}
+
 func (v *runsView) renderHeader() string {
-	left := styleBold.Render(" " + v.repo)
+	left := styleBold.Render(v.repoTitle())
 	var filters []string
 	for _, f := range []struct{ name, value string }{
 		{"workflow", v.workflowName(v.filter.Workflow)}, {"branch", v.filter.Branch}, {"event", v.filter.Event},
@@ -357,8 +365,8 @@ func (v *runsView) hints() []string {
 	if run, ok := v.selectedRun(); ok && run.Status == "waiting" && !v.help && v.focus != paneLog {
 		hints = slices.Insert(hints, 2, "a approve")
 	}
-	if v.tabbed && !v.help {
-		hints = slices.Insert(hints, 3, "< > repo")
+	if v.oneOfSeveral && !v.help {
+		hints = slices.Insert(hints, 3, "p repo")
 	}
 	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
 		hints = hints[:len(hints)-1]

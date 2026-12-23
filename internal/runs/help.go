@@ -52,9 +52,10 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"shift+drag", "select text (option+drag in iTerm2, Terminal)"},
 		}},
 	}}
-	if v.tabbed {
+	if v.oneOfSeveral {
 		everywhere := &columns[0][0]
-		everywhere.keys = slices.Insert(everywhere.keys, 2, [2]string{"< >", "previous, next repository"})
+		everywhere.keys = slices.Insert(everywhere.keys, 2, [2]string{"p", "choose the repository (or click its name)"},
+			[2]string{"< >", "previous, next repository"})
 	}
 	return columns
 }

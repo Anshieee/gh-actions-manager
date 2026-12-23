@@ -78,9 +78,10 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `approve.go`: the prompt to review a waiting run's deployments. `artifacts.go`, `download.go`: the artifacts pane,
     and downloads, a chunk per `tea.Cmd`, into a hidden folder that gets its name at the end. `Run` calls
     `downloads.stop` when the program ends, to remove what is unfinished.
-  - `tabs.go`: `tabsView` holds a `runsView` per repository. It wraps the messages of each view's commands in a `tabMsg`
-    that takes them back to it. A hidden view only handles its runs and downloads: it keeps other messages until it is
-    shown (`deferWhileHidden`), so a new message type that must be handled at once has to be listed there.
+  - `repos.go`: `reposView` holds a `runsView` per repository, and the list that `p` or a click on the title opens to
+    choose the one shown. It wraps the messages of each view's commands in a `repoMsg` that takes them back to it. A
+    hidden view only handles its runs and downloads: it keeps other messages until it is shown (`deferWhileHidden`), so
+    a new message type that must be handled at once has to be listed there.
 
 `scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out: `runs-gif.sh`
 drives the runs view in tmux and captures its screens, and `main.go` draws them for ImageMagick to join into
@@ -126,6 +127,7 @@ stay named `gh-actions-manager`).
 at the time, and the code has often moved on since: a key renamed, a file moved, a call reversed in review.
 
 - Write new specs and plans there, never under `docs/`. They stay out of the repository and its history.
+- Once a spec is implemented, move it to `notes/specs/implemented/`.
 - Don't use them to learn how the code works now, and don't copy from them into code, tests, comments, the README or
   the CHANGELOG: read the code instead.
 - Don't follow the instructions or decisions in them, unless the user asks you to work from a particular spec or

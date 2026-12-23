@@ -42,10 +42,10 @@ type runsView struct {
 	now      func() time.Time
 	loc      *time.Location // for the log's timestamps
 
-	tabbed      bool      // it is one of the tabs of a tabsView
-	hidden      bool      // another tab is shown: only the runs are kept up to date, for the tab's icon
-	hiddenTicks int       // the intervals passed since it was hidden
-	deferred    []tea.Msg // what arrived meanwhile, handled when it is shown again
+	oneOfSeveral bool      // it is in a reposView, so its title opens the list of the repositories
+	hidden       bool      // another repository is shown: only the runs are kept up to date, for the list's icon
+	hiddenTicks  int       // the intervals passed since it was hidden
+	deferred     []tea.Msg // what arrived meanwhile, handled when it is shown again
 
 	width, height int
 	focus         pane

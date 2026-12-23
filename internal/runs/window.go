@@ -59,7 +59,11 @@ func drawWindow(w window, body string, width, height int) string {
 	if boxWidth == width && boxHeight == height {
 		return drawn
 	}
-	x, y := (width-boxWidth)/2, (height-boxHeight)/2
+	return drawOver(body, drawn, (width-boxWidth)/2, (height-boxHeight)/2, width, height)
+}
+
+// drawOver draws a box over the body, which is width×height cells, with its top-left corner at (x, y).
+func drawOver(body, drawn string, x, y, width, height int) string {
 	canvas := lipgloss.NewCompositor(lipgloss.NewLayer(body), lipgloss.NewLayer(drawn).X(x).Y(y).Z(1)).Render()
 	// The canvas trims the ends of the lines.
 	out := strings.Split(canvas, "\n")

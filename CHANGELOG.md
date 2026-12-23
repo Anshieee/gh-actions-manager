@@ -1,5 +1,10 @@
 ## Unreleased
 
+### 🚀 Features
+
+- Started in a folder of clones, the `runs` view no longer has a line of tabs: `p`, or a click on the repository's name
+  at the top, lists the repositories with the status of their newest runs, to choose one. `<` and `>` still switch
+
 ### 🐛 Bug Fixes
 
 - Text that others write, such as the title of a pull request or the names in a remote repository's workflows, can no

@@ -99,10 +99,10 @@ func TestRepositories(t *testing.T) {
 	if err != nil || clonesText(clones) != "one=o/one two=o/two" {
 		t.Errorf("two: %v, %v", clones, err)
 	}
-	if _, first := newView(newTabsAPI(), clones, runsViewOptions{}); !first.tabbed || first.repo != "o/one" {
+	if _, first := newView(newReposAPI(), clones, runsViewOptions{}); !first.oneOfSeveral || first.repo != "o/one" {
 		t.Errorf("first view: %+v", first.repo)
 	}
-	if _, first := newView(newTabsAPI(), clones[:1], runsViewOptions{}); first.tabbed {
-		t.Error("a single repository should have no tabs")
+	if _, first := newView(newReposAPI(), clones[:1], runsViewOptions{}); first.oneOfSeveral {
+		t.Error("a single repository should have nothing to choose from")
 	}
 }
