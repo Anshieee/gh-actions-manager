@@ -40,6 +40,11 @@ type runsView struct {
 	now      func() time.Time
 	loc      *time.Location // for the log's timestamps
 
+	tabbed      bool      // it is one of the tabs of a tabsView
+	hidden      bool      // another tab is shown: only the runs are kept up to date, for the tab's icon
+	hiddenTicks int       // the intervals passed since it was hidden
+	deferred    []tea.Msg // what arrived meanwhile, handled when it is shown again
+
 	width, height int
 	focus         pane
 	zoomed        bool
@@ -134,9 +139,10 @@ type listCursor struct {
 
 type (
 	runsMsg struct {
-		seq  int
-		runs []github.WorkflowRun
-		err  error
+		seq     int
+		partial bool // only the newest runs were asked for
+		runs    []github.WorkflowRun
+		err     error
 	}
 	jobsMsg struct {
 		runID   int64
@@ -233,9 +239,13 @@ func (v *runsView) loadRuns() tea.Cmd {
 	v.runsLoading = true
 	v.runsSeq++
 	seq, api, repo, filter, limit := v.runsSeq, v.api, v.repo, v.filter, v.limit
+	partial := v.hidden && limit > maxHiddenRuns
+	if partial {
+		limit = maxHiddenRuns
+	}
 	return func() tea.Msg {
 		runs, err := api.ListRuns(repo, filter, limit)
-		return runsMsg{seq: seq, runs: runs, err: err}
+		return runsMsg{seq: seq, partial: partial, runs: runs, err: err}
 	}
 }
 
@@ -273,6 +283,10 @@ func (v *runsView) later(p pane, load func() tea.Cmd) tea.Cmd {
 }
 
 func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if v.hidden && deferWhileHidden(msg) {
+		v.deferred = append(v.deferred, msg)
+		return v, nil
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height
@@ -329,7 +343,10 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, msg.load()
 	case refreshTickMsg:
 		var cmd tea.Cmd
-		if !v.runsLoading {
+		if v.hidden {
+			v.hiddenTicks++
+		}
+		if !v.runsLoading && v.hiddenTicks%hiddenRefresh == 0 {
 			cmd = v.loadRuns()
 		}
 		return v, tea.Batch(cmd, v.scheduleRefresh())
@@ -356,6 +373,9 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 		v.runsErr = msg.err
 		return nil
 	}
+	if msg.partial {
+		msg.runs = mergeRuns(msg.runs, v.runs, v.limit)
+	}
 	v.seen.add(msg.runs)
 	selected, hadSelection := v.selectedRun()
 	v.runs, v.runsLoaded, v.runsErr, v.refreshedAt = msg.runs, true, nil, v.now()
@@ -369,6 +389,14 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	}
 	v.selectStartedRun()
 	v.clampRuns()
+	if v.hidden {
+		return nil
+	}
+	return v.followRuns()
+}
+
+// followRuns shows the jobs of the selected run once the runs have loaded, reloading them if they may have changed.
+func (v *runsView) followRuns() tea.Cmd {
 	run, ok := v.selectedRun()
 	if !ok {
 		v.clearJobs()

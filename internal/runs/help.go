@@ -14,7 +14,7 @@ type helpSection struct {
 
 // helpColumns are the sections of the keys screen: in two columns on a wide window, one after the other otherwise.
 func (v *runsView) helpColumns() [2][]helpSection {
-	return [2][]helpSection{{
+	columns := [2][]helpSection{{
 		{"Everywhere", [][2]string{
 			{"tab, shift+tab", "next, previous pane"},
 			{"1 2 3 4", "go to the runs, the jobs, the log, the artifacts"},
@@ -52,6 +52,11 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"shift+drag", "select text (option+drag in iTerm2, Terminal)"},
 		}},
 	}}
+	if v.tabbed {
+		everywhere := &columns[0][0]
+		everywhere.keys = slices.Insert(everywhere.keys, 2, [2]string{"< >", "previous, next repository"})
+	}
+	return columns
 }
 
 // helpLines lays the keys out for a width, in two columns if they fit.

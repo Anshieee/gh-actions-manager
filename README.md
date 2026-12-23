@@ -128,6 +128,9 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 - The runs are listed newest first, with the jobs of the selected run under them and the log of the selected job
   beside them (under them in a narrow terminal). Jobs named `group / job`, as reusable workflows name theirs, are
   grouped.
+- Started in a folder that isn't in a git repository, the view looks for clones in its sub-folders, 3 levels down, and
+  shows each repository as a tab, with the status of its newest run. `<` and `>` switch between them. The hidden tabs
+  only refresh their status, every 4 intervals.
 - The log is split into the job's steps, with GitHub's errors, warnings and commands in color.
 - A failed run opens on its first failed job, scrolled to its first error.
 - The view refreshes every 30 seconds (`--interval`). GitHub only provides the log of a job once it has completed:
@@ -157,6 +160,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `/`, `n` `N`, `esc`         | In the log: search it, next, previous match, clear the search          |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
 | `a`                         | Approve or reject the deployments the run waits for                    |
+| `<` `>`                     | Previous, next repository, when there are tabs                         |
 | `z`                         | Zoom the pane in and out                                               |
 | `r`                         | Refresh now                                                            |
 | `?`                         | Show the keys                                                          |

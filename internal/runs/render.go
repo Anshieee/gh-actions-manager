@@ -296,7 +296,7 @@ func (v *runsView) renderHeader() string {
 	var right string
 	switch {
 	case v.runsErr != nil:
-		right = styleRed.Render("Can't load the runs: " + firstLine(v.runsErr.Error()))
+		right = styleRed.Render("Can't load the runs: " + firstLine(v.runsErrorText()))
 	case v.runsLoading:
 		right = styleFaint.Render("loading…")
 	case !v.refreshedAt.IsZero():
@@ -336,7 +336,7 @@ func (v *runsView) hints() []string {
 	var hints []string
 	switch {
 	case v.help:
-		hints = []string{"? or esc close", "shift+drag selects text (option+drag on macOS)", "↑↓ scroll"}
+		hints = []string{"↑↓ scroll", "? close", "shift+drag selects text (option+drag on macOS)"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
 		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
@@ -351,6 +351,9 @@ func (v *runsView) hints() []string {
 	}
 	if run, ok := v.selectedRun(); ok && run.Status == "waiting" && !v.help && v.focus != paneLog {
 		hints = slices.Insert(hints, 2, "a approve")
+	}
+	if v.tabbed && !v.help {
+		hints = slices.Insert(hints, 3, "< > repo")
 	}
 	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
 		hints = hints[:len(hints)-1]
@@ -408,7 +411,11 @@ func (v *runsView) runsTitle() string {
 func (v *runsView) runLines(r rect) []string {
 	switch {
 	case !v.runsLoaded && v.runsErr != nil:
-		return []string{styleRed.Render(" " + v.runsErrorText())}
+		var lines []string
+		for _, line := range strings.Split(ansi.Wrap(v.runsErrorText(), max(1, r.w-4), ""), "\n") {
+			lines = append(lines, styleRed.Render(" "+line))
+		}
+		return lines
 	case !v.runsLoaded:
 		return []string{styleFaint.Render(" Loading the runs…")}
 	case len(v.runs) == 0 && v.filter != (github.RunFilter{}):

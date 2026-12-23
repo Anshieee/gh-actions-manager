@@ -2,10 +2,8 @@ package runs
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -34,21 +32,16 @@ func githubRepoName(arg, host string) (string, error) {
 		if cmdutil.IsRemoteRepoName(arg) {
 			return arg, nil
 		}
-		return "", fmt.Errorf("%s is not in a git repository, use --repo OWNER/REPO", dir)
+		return "", &notInCloneError{dir}
 	}
-	out, err := exec.Command("git", "-C", root, "config", "--get-regexp", `^remote\..*\.(url|gh-resolved)$`).Output()
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 { // no remote at all
-		out, err = nil, nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("reading the remotes of %s: %w", root, err)
-	}
-	name, ok := pickRemote(string(out), host)
-	if !ok {
-		return "", fmt.Errorf("no remote of %s points to a repository on %s, use --repo OWNER/REPO", root, host)
-	}
-	return name, nil
+	return cloneRepo(root, host)
+}
+
+// notInCloneError is the error of githubRepoName for a directory outside any git repository.
+type notInCloneError struct{ dir string }
+
+func (e *notInCloneError) Error() string {
+	return e.dir + " is not in a git repository, use --repo OWNER/REPO"
 }
 
 // remotePriority orders remotes as gh does when `gh repo set-default` has not chosen one.

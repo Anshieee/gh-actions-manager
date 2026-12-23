@@ -22,6 +22,7 @@ type Fake struct {
 	Jobs     map[int64][]github.Job          // run ID -> jobs
 	Logs     map[int64]string                // job ID -> raw log
 	filters  []github.RunFilter              // the filter of each ListRuns call
+	limits   []int                           // and its limit
 	Err      error                           // returned by every call when set
 	Errs     map[string]error                // method name -> error returned by its calls
 	calls    map[string]int                  // method name -> number of calls
@@ -199,7 +200,7 @@ func (f *Fake) ListRuns(repo string, filter github.RunFilter, limit int) ([]gith
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.filters = append(f.filters, filter)
+	f.filters, f.limits = append(f.filters, filter), append(f.limits, limit)
 	runs, ok := f.Runs[repo]
 	if !ok {
 		return nil, fmt.Errorf("repo %s: %w", repo, github.ErrNotFound)
@@ -212,6 +213,13 @@ func (f *Fake) Filters() []github.RunFilter {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]github.RunFilter(nil), f.filters...)
+}
+
+// Limits returns the limit of each ListRuns call.
+func (f *Fake) Limits() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.limits...)
 }
 
 func (f *Fake) ListWorkflows(repo string) ([]github.Workflow, error) {

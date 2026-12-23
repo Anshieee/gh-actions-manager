@@ -11,8 +11,8 @@
 - `runs` command: browse a repository's workflow runs, their jobs and logs in a full-screen view that refreshes by
   itself. Logs are split into steps and can be searched, and a failed run opens on its first error. Click to select,
   scroll with the wheel
-- The panes of the `runs` view are numbered: `1` to `4` go to the runs, the jobs, the log and the artifacts. The `?` screen
-  scrolls on a small window, and takes two columns on a wide one
+- The panes of the `runs` view are numbered: `1` to `4` go to the runs, the jobs, the log and the artifacts. The `?`
+  screen scrolls on a small window, and takes two columns on a wide one
 - `v` in the `runs` view shows the run's workflow file as it was at the run's commit, at the selected job's definition
 - `a` in the `runs` view approves or rejects the deployments a waiting run waits for, with an optional comment
 - `/` in the runs pane of the `runs` view opens a window to change the filter the flags set: pick a workflow and a
@@ -20,6 +20,8 @@
 - The `runs` view lists the artifacts of the selected run, and `enter` downloads and unzips one into `./NAME`
 - `d` in the runs pane of the `runs` view runs a workflow by hand (`workflow_dispatch`), with a form for its inputs, and
   selects the new run
+- Started in a folder of clones, the `runs` view shows a tab per repository, with the status of its newest run: `<` and
+  `>` switch between them
 
 ## v2.1.0
 
