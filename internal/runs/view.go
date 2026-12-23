@@ -3,6 +3,7 @@ package runs
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
@@ -245,8 +247,30 @@ func (v *runsView) loadRuns() tea.Cmd {
 	}
 	return func() tea.Msg {
 		runs, err := api.ListRuns(repo, filter, limit)
-		return runsMsg{seq: seq, partial: partial, runs: runs, err: err}
+		return runsMsg{seq: seq, partial: partial, runs: printableRuns(runs), err: err}
 	}
+}
+
+// printableRuns makes the names of runs safe to draw: anyone who opens a pull request chooses its title.
+func printableRuns(runs []github.WorkflowRun) []github.WorkflowRun {
+	runs = slices.Clone(runs)
+	for i := range runs {
+		r := &runs[i]
+		r.Name, r.DisplayTitle = cmdutil.Printable(r.Name), cmdutil.Printable(firstLine(r.DisplayTitle))
+	}
+	return runs
+}
+
+func printableJobs(jobs []github.Job) []github.Job {
+	jobs = slices.Clone(jobs)
+	for i := range jobs {
+		j := &jobs[i]
+		j.Name, j.Steps = cmdutil.Printable(j.Name), slices.Clone(j.Steps)
+		for k := range j.Steps {
+			j.Steps[k].Name = cmdutil.Printable(j.Steps[k].Name)
+		}
+	}
+	return jobs
 }
 
 // loadJobs loads the jobs of a run, and what else shows with them: its artifacts and the deployments it waits for.
@@ -255,7 +279,7 @@ func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
 	api, repo := v.api, v.repo
 	return tea.Batch(func() tea.Msg {
 		jobs, err := api.ListJobs(repo, run.ID)
-		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, jobs: jobs, err: err}
+		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, jobs: printableJobs(jobs), err: err}
 	}, v.loadArtifacts(run), v.loadDeployments(run))
 }
 

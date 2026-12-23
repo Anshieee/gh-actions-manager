@@ -5,6 +5,9 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // ANSI SGR codes.
@@ -27,6 +30,26 @@ func (s Styler) Style(text string, codes ...string) string {
 		return text
 	}
 	return "\x1b[" + strings.Join(codes, ";") + "m" + text + "\x1b[0m"
+}
+
+// Printable drops the escape sequences and control characters of a text that others wrote, such as a remote
+// repository's workflow names or a pull request's title: they could do anything to the terminal it is printed on.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(s))
+}
+
+// PrintableLines is Printable for a text of several lines, such as an error, which it keeps apart.
+func PrintableLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i] = Printable(line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 type logLevel int
@@ -76,7 +99,7 @@ func (l *Logger) logf(level logLevel, format string, args ...any) {
 	default:
 		label = l.color.Style("ERROR", Red)
 	}
-	msg := fmt.Sprintf(format, args...)
+	msg := PrintableLines(fmt.Sprintf(format, args...))
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	fmt.Fprintf(l.w, "%s %s\n", label, msg)

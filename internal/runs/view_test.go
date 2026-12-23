@@ -705,3 +705,20 @@ func TestFormatting(t *testing.T) {
 		}
 	}
 }
+
+func TestNamesAreSafeToDraw(t *testing.T) {
+	api := newTestRunsAPI()
+	runs := testRuns()
+	runs[0].DisplayTitle, runs[0].Name = "Fix\x1b[2J\x1b]0;x\a\tit\r\nmore", "C\x1b[31mI"
+	api.Runs["owner/repo"] = runs
+	job := lintJob()
+	job.Name, job.Steps[0].Name = "li\x1b[2Jnt", "Run\t\rit"
+	api.Jobs[1] = []github.Job{job}
+	tv := newTestView(t, api, 140, 30)
+	tv.press("2", "right")
+	tv.screen() // checks the widths
+	r, j := tv.runs[0], tv.jobs[0]
+	if r.DisplayTitle != "Fixit" || r.Name != "CI" || j.Name != "lint" || j.Steps[0].Name != "Runit" {
+		t.Errorf("%q %q %q %q", r.DisplayTitle, r.Name, j.Name, j.Steps[0].Name)
+	}
+}

@@ -43,7 +43,7 @@ func main() {
 	a := cmdutil.New(t.Out(), t.ErrOut(), t.IsColorEnabled(), errColor)
 	a.Interactive = t.IsTerminalOutput() && term.IsTerminal(os.Stdin)
 	if err := execute(a, normalizeLegacyArgs(os.Args[1:])); err != nil {
-		fmt.Fprintln(a.Stderr, a.ErrColor.Style("Error: "+err.Error(), cmdutil.Red))
+		fmt.Fprintln(a.Stderr, a.ErrColor.Style("Error: "+cmdutil.PrintableLines(err.Error()), cmdutil.Red))
 		os.Exit(1)
 	}
 }

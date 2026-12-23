@@ -1,3 +1,10 @@
+## Unreleased
+
+### 🐛 Bug Fixes
+
+- Text that others write, such as the title of a pull request or the names in a remote repository's workflows, can no
+  longer send escape sequences to the terminal
+
 ## v2.2.0
 
 ### ⚠️ Breaking Changes
