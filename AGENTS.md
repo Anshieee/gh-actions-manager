@@ -23,6 +23,9 @@ gh extension install .
 
 # Re-record docs/runs.gif, the README's animation of the runs view (needs tmux, ImageMagick and DejaVu Sans Mono)
 scripts/demo/runs-gif.sh
+
+# Re-record the GIFs of the README's other features, all or some, on made-up repositories (needs the same)
+scripts/demo/feature-gifs.sh [repos filter workflow-file artifacts dispatch approve update-actions]
 ```
 
 ## Architecture
@@ -83,9 +86,11 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     hidden view only handles its runs and downloads: it keeps other messages until it is shown (`deferWhileHidden`), so
     a new message type that must be handled at once has to be listed there.
 
-`scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out: `runs-gif.sh`
-drives the runs view in tmux and captures its screens, and `main.go` draws them for ImageMagick to join into
-`docs/runs.gif`.
+`scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out. Its scripts drive
+the extension in tmux and capture its screens, and `main.go` draws them for ImageMagick to join into the GIFs in
+`docs/`; `lib.sh` holds what they share. `runs-gif.sh` records this repository's real runs. `feature-gifs.sh` records
+the other features on the sample data of `api/`, a make-believe GitHub API used as an HTTP proxy, as some of them start
+workflows and approve deployments. A request the extension newly makes has to be added there.
 
 Tests use `githubtest.Fake` (`internal/github/githubtest`) in place of GitHub; `internal/github`'s tests cover the
 REST layer with `httptest`. The workflows tests run their commands under a root with the global flags (`runCmd`);

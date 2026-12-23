@@ -19,6 +19,17 @@ repository clones and remote GitHub repositories.
 > gh extension install dsoftwareinc/gh-actions-manager
 > ```
 
+## Features
+
+- [Browse runs, jobs and logs](#runs-default): logs split into steps, errors first, with search. It refreshes by itself.
+- [Switch between repositories](#switch-between-repositories), from a folder of clones.
+- [Filter the runs](#filter-the-runs) by workflow, branch, user, event or status.
+- [Read the workflow file](#read-the-workflow-file-of-a-run) as it was for the run.
+- [Download artifacts](#download-artifacts), unzipped.
+- [Run a workflow by hand](#run-a-workflow-by-hand), with a form for its inputs.
+- [Approve deployments](#approve-deployments) that wait for a review.
+- [Update outdated actions](#update-actions) and reusable workflows, keeping those pinned to a commit SHA pinned.
+
 ## Installation
 
 Requires the [GitHub CLI](https://cli.github.com/) (`gh`).
@@ -187,6 +198,43 @@ Flags:
   -w, --workflow string     Show the runs of a workflow, by file name (ci.yml) or ID
 ```
 
+#### Switch between repositories
+
+In a folder of clones, `p` or a click on the repository's name lists the repositories, with the status of their newest
+runs.
+
+![Choosing another repository from the list under the title](docs/repos.gif)
+
+#### Filter the runs
+
+`/` in the runs pane opens the filter. `tab` completes branches, users and events from the runs loaded so far.
+
+![Filtering the runs by workflow, branch and status](docs/filter.gif)
+
+#### Read the workflow file of a run
+
+`v` shows the file as it was at the run's commit, at the definition of the selected job.
+
+![The workflow file following the selected job](docs/workflow-file.gif)
+
+#### Download artifacts
+
+`4` goes to the artifacts of the run, and `enter` downloads and unzips one.
+
+![Downloading an artifact](docs/artifacts.gif)
+
+#### Run a workflow by hand
+
+`d` in the runs pane asks for the workflow, the branch and the workflow's inputs, then selects the new run.
+
+![Filling in the inputs of a workflow and starting it](docs/dispatch.gif)
+
+#### Approve deployments
+
+`a` approves or rejects the deployments a run waits for, with an optional comment.
+
+![Approving a deployment to production](docs/approve.gif)
+
 ### `update-actions`
 
 Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
@@ -205,6 +253,8 @@ gh actions-manager --repo OWNER/REPO update-actions --update
 # Use a custom commit message when updating a remote repository
 gh actions-manager --repo OWNER/REPO update-actions --update --commit-msg "chore: update actions"
 ```
+
+![Updating actions: a pinned one gets the new commit, and its version in the comment](docs/update-actions.gif)
 
 ```text
 Usage:

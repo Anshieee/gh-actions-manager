@@ -1,5 +1,5 @@
 // Command demo draws screens captured with tmux's `capture-pane -e -p` (text with SGR colour sequences) as PNG images,
-// one per capture, for runs-gif.sh to join into docs/runs.gif. It draws the box-drawing and block characters itself,
+// one per capture, for lib.sh to join into the GIFs in docs/. It draws the box-drawing and block characters itself,
 // so that borders join whatever the font size.
 //
 //	go run . -cols 120 -rows 34 -o out/ a.ansi b.ansi ...
