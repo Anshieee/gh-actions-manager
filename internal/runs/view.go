@@ -46,6 +46,7 @@ type runsView struct {
 	focus         pane
 	zoomed        bool
 	help          bool
+	helpOffset    int    // the first line of the keys screen shown
 	status        string // a message for the user, shown in the footer until the next key
 
 	runs        []github.WorkflowRun
@@ -498,14 +499,15 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Quit
 	}
 	if v.help {
-		if key == "?" || key == "esc" {
-			v.help = false
-		}
+		v.handleHelpKey(key)
 		return nil
 	}
 	switch key {
 	case "?":
-		v.help = true
+		v.help, v.helpOffset = true, 0
+		return nil
+	case "1", "2", "3":
+		v.setFocus(pane(key[0] - '1'))
 		return nil
 	case "tab":
 		v.setFocus((v.focus + 1) % 3)
@@ -574,19 +576,20 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 // handleWheel scrolls the pane under the pointer, without focusing it: a notch moves the selection of the runs or the
 // jobs by one, and the log scrolls as its viewport does, sideways too.
 func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
-	if v.help {
-		return nil
-	}
-	p, _, _, ok := v.paneAt(m.X, m.Y)
-	if !ok {
-		return nil
-	}
 	delta := 0
 	switch m.Button {
 	case tea.MouseWheelDown:
 		delta = 1
 	case tea.MouseWheelUp:
 		delta = -1
+	}
+	if v.help {
+		v.scrollHelp(3 * delta)
+		return nil
+	}
+	p, _, _, ok := v.paneAt(m.X, m.Y)
+	if !ok {
+		return nil
 	}
 	switch {
 	case p == paneLog:
@@ -636,11 +639,10 @@ func (v *runsView) clickJob(col, row int) tea.Cmd {
 	return cmd
 }
 
+// setFocus focuses p, which also takes the window when only the focused pane shows: zoomed, or on a short window.
 func (v *runsView) setFocus(p pane) {
 	v.focus = p
-	if v.zoomed {
-		v.resize()
-	}
+	v.resize()
 }
 
 // refresh reloads the runs, the selected run's jobs, and the selected job's log if it failed to load.

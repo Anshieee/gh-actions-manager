@@ -2,6 +2,7 @@ package runs
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -218,7 +219,7 @@ func (v *runsView) render() string {
 	}
 	var body string
 	if v.help {
-		body = box("Keys", helpLines(), v.width, v.height-2, true)
+		body = box("Keys", v.visibleHelp(), v.width, v.height-2, true)
 	} else {
 		l := v.layout()
 		var runs, jobs, log string
@@ -285,61 +286,29 @@ func (v *runsView) renderFooter() string {
 	if v.status != "" {
 		return fit(" "+v.status, v.width)
 	}
-	var hints string
-	switch {
-	case v.help:
-		hints = "? or esc close · shift+drag selects text (option+drag on macOS) · q quit"
-	case v.focus == paneRuns:
-		hints = "↑↓ select · enter jobs · r refresh · tab pane · z zoom · ? keys · q quit"
-	case v.focus == paneJobs:
-		hints = "↑↓ select · → steps · enter log · r refresh · tab pane · z zoom · ? keys · q quit"
-	default:
-		hints = "↑↓ scroll · [ ] step · e E error · / search · t time · w wrap · z zoom · ? keys · q quit"
-	}
-	return fit(styleFaint.Render(" "+hints), v.width)
+	return fit(styleFaint.Render(" "+strings.Join(v.hints(), " · ")), v.width)
 }
 
-func helpLines() []string {
-	sections := []struct {
-		title string
-		keys  [][2]string
-	}{
-		{"Everywhere", [][2]string{
-			{"tab, shift+tab", "next, previous pane"},
-			{"z", "zoom the pane in and out"},
-			{"r", "refresh now (the view also refreshes by itself)"},
-			{"q, ctrl+c", "quit"},
-		}},
-		{"Runs and jobs", [][2]string{
-			{"↑ ↓, k j", "select"},
-			{"pgup pgdn, g G", "page, first, last"},
-			{"enter", "go to the jobs, or the log"},
-			{"→ ←, l h, space", "show, hide a job's steps"},
-		}},
-		{"Log", [][2]string{
-			{"↑ ↓, pgup pgdn, g G", "scroll"},
-			{"← →", "scroll sideways"},
-			{"[ ]", "previous, next step"},
-			{"e E", "next, previous error"},
-			{"/, n N, esc", "search, next, previous match, clear"},
-			{"t", "show the time of each line"},
-			{"w", "wrap long lines"},
-		}},
-		{"Mouse", [][2]string{
-			{"click", "focus a pane, select a run, job or step"},
-			{"click ▸ ▾", "show, hide a job's steps"},
-			{"wheel", "select, scroll the log (shift: sideways)"},
-			{"shift+drag", "select text (option+drag in iTerm2, Terminal)"},
-		}},
+// hints are the keys the footer lists: those of the focused pane, then those of every pane. The ones that don't fit
+// the window are left out, the last first, but never the way to the full list and out.
+func (v *runsView) hints() []string {
+	last := []string{"? keys", "q quit"}
+	var hints []string
+	switch {
+	case v.help:
+		hints = []string{"? or esc close", "shift+drag selects text (option+drag on macOS)", "↑↓ scroll"}
+		last = []string{"q quit"}
+	case v.focus == paneRuns:
+		hints = []string{"↑↓ select", "enter jobs", "tab 1-3 pane", "r refresh", "z zoom"}
+	case v.focus == paneJobs:
+		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "r refresh", "z zoom"}
+	default:
+		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", "tab 1-3 pane", "t time", "w wrap", "z zoom"}
 	}
-	var lines []string
-	for _, s := range sections {
-		lines = append(lines, "", " "+styleBold.Render(s.title))
-		for _, k := range s.keys {
-			lines = append(lines, fmt.Sprintf("   %-22s %s", k[0], k[1]))
-		}
+	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
+		hints = hints[:len(hints)-1]
 	}
-	return lines[1:]
+	return append(hints, last...)
 }
 
 // box draws a pane: lines inside a rounded border, with title on its top edge. It is exactly w×h cells.
@@ -384,9 +353,9 @@ func firstLine(s string) string {
 
 func (v *runsView) runsTitle() string {
 	if !v.runsLoaded {
-		return "Runs"
+		return "[1] Runs"
 	}
-	return fmt.Sprintf("Runs · %d", len(v.runs))
+	return fmt.Sprintf("[1] Runs · %d", len(v.runs))
 }
 
 func (v *runsView) runLines(r rect) []string {
@@ -461,9 +430,9 @@ func (v *runsView) marker(p pane) string {
 func (v *runsView) jobsTitle() string {
 	run, ok := v.selectedRun()
 	if !ok {
-		return "Jobs"
+		return "[2] Jobs"
 	}
-	title := fmt.Sprintf("Jobs · %s #%d", run.Name, run.RunNumber)
+	title := fmt.Sprintf("[2] Jobs · %s #%d", run.Name, run.RunNumber)
 	if v.jobsLoading && v.jobsLoaded {
 		title += " · refreshing…"
 	}
@@ -526,9 +495,9 @@ func (v *runsView) jobLines(r rect) []string {
 
 func (v *runsView) logTitle() string {
 	if v.logJob.ID == 0 {
-		return "Log"
+		return "[3] Log"
 	}
-	title := "Log · " + v.logJob.Name
+	title := "[3] Log · " + v.logJob.Name
 	if v.timestamps {
 		title += " · times"
 	}

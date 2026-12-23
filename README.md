@@ -137,6 +137,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | Keys                        | Action                                                                 |
 |-----------------------------|------------------------------------------------------------------------|
 | `tab`, `shift+tab`          | Next, previous pane                                                    |
+| `1` `2` `3`                 | Go to the runs, the jobs, the log                                      |
 | `↑` `↓` (`k` `j`)           | Select a run or a job, scroll the log                                  |
 | `enter`                     | Go to the jobs, then to the log                                        |
 | `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |

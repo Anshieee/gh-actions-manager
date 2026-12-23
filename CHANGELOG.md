@@ -11,6 +11,8 @@
 - `runs` command: browse a repository's workflow runs, their jobs and logs in a full-screen view that refreshes by
   itself. Logs are split into steps and can be searched, and a failed run opens on its first error. Click to select,
   scroll with the wheel
+- The panes of the `runs` view are numbered: `1`, `2` and `3` go to the runs, the jobs and the log. The `?` screen
+  scrolls on a small window, and takes two columns on a wide one
 
 ## v2.1.0
 

@@ -393,7 +393,7 @@ func TestRunsViewOIsNotAKey(t *testing.T) {
 		}
 		tv.press("tab")
 	}
-	if keys := strings.Join(helpLines(), "\n"); strings.Contains(keys, "browser") {
+	if keys := strings.Join(newTestView(t, newTestRunsAPI(), 140, 90).helpLines(136), "\n"); strings.Contains(keys, "browser") {
 		t.Errorf("the keys screen still mentions the browser:\n%s", keys)
 	}
 }
