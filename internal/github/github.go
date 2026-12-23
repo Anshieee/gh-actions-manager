@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/cli/go-gh/v2/pkg/auth"
 )
 
 // ErrNotFound is returned (wrapped) by API methods when the requested repository, release, commit or file
@@ -91,12 +92,12 @@ const (
 	logTimeout     = 5 * time.Minute
 )
 
-// New returns an API client for host. Without a token it falls back to unauthenticated requests to
-// github.com, which work for public repositories but are heavily rate limited.
+// New returns an API client for host. Without a token it falls back to unauthenticated requests, which work for
+// public repositories but are heavily rate limited.
 func New(token, host string) (API, error) {
 	if token == "" {
 		anonymous := func(timeout time.Duration) restClient {
-			return anonymousClient{http: &http.Client{Timeout: timeout}, baseURL: "https://api.github.com/"}
+			return anonymousClient{http: &http.Client{Timeout: timeout}, baseURL: apiURL(host)}
 		}
 		return &restAPI{client: anonymous(requestTimeout), logClient: anonymous(logTimeout)}, nil
 	}
@@ -109,6 +110,18 @@ func New(token, host string) (API, error) {
 		return nil, err
 	}
 	return &restAPI{client: client, logClient: logClient}, nil
+}
+
+// apiURL returns the base URL of a host's REST API, as go-gh has it: GitHub Enterprise Server serves it under a path.
+func apiURL(host string) string {
+	if host == "" {
+		host = "github.com"
+	}
+	host = auth.NormalizeHostname(host)
+	if auth.IsEnterprise(host) {
+		return "https://" + host + "/api/v3/"
+	}
+	return "https://api." + host + "/"
 }
 
 func (r *restAPI) CheckRepo(repo string) error {

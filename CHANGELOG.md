@@ -4,6 +4,7 @@
 
 - Text that others write, such as the title of a pull request or the names in a remote repository's workflows, can no
   longer send escape sequences to the terminal
+- Without a token, requests go to the host `GH_HOST` names instead of always to github.com
 
 ## v2.2.0
 

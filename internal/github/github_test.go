@@ -522,3 +522,20 @@ func TestRESTRepositoryDetails(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestNewWithoutTokenAsksTheHost(t *testing.T) {
+	for host, want := range map[string]string{
+		"":                "https://api.github.com/",
+		"github.com":      "https://api.github.com/",
+		"acme.ghe.com":    "https://api.acme.ghe.com/",
+		"git.example.com": "https://git.example.com/api/v3/",
+	} {
+		a, err := New("", host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := a.(*restAPI).client.(anonymousClient).baseURL; got != want {
+			t.Errorf("host %q: requests go to %s, want %s", host, got, want)
+		}
+	}
+}
