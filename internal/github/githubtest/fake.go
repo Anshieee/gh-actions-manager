@@ -26,6 +26,15 @@ type Fake struct {
 	Errs     map[string]error                // method name -> error returned by its calls
 	calls    map[string]int                  // method name -> number of calls
 	Puts     []FilePut
+
+	Deployments map[int64][]github.PendingDeployment // run ID -> what it waits for
+	Reviews     []Review
+}
+
+// Review is a ReviewDeployments call.
+type Review struct {
+	RunID int64
+	github.DeploymentReview
 }
 
 type FilePut struct {
@@ -42,6 +51,8 @@ func NewFake() *Fake {
 		Logs:     map[int64]string{},
 		Errs:     map[string]error{},
 		calls:    map[string]int{},
+
+		Deployments: map[int64][]github.PendingDeployment{},
 	}
 }
 
@@ -199,4 +210,23 @@ func (f *Fake) JobLog(repo string, jobID int64) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("log of job %d: %w", jobID, github.ErrNotFound)
 	}
 	return io.NopCloser(strings.NewReader(log)), nil
+}
+
+func (f *Fake) PendingDeployments(repo string, runID int64) ([]github.PendingDeployment, error) {
+	if err := f.record("PendingDeployments"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Deployments[runID], nil
+}
+
+func (f *Fake) ReviewDeployments(repo string, runID int64, review github.DeploymentReview) error {
+	if err := f.record("ReviewDeployments"); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Reviews = append(f.Reviews, Review{runID, review})
+	return nil
 }

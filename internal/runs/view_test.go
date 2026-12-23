@@ -109,6 +109,9 @@ func keyMsg(key string) tea.KeyPressMsg {
 	if code, ok := codes[key]; ok {
 		return tea.KeyPressMsg{Code: code}
 	}
+	if letter, ok := strings.CutPrefix(key, "ctrl+"); ok {
+		return tea.KeyPressMsg{Code: rune(letter[0]), Mod: tea.ModCtrl}
+	}
 	r := []rune(key)[0]
 	return tea.KeyPressMsg{Code: r, Text: key}
 }

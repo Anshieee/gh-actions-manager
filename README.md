@@ -131,6 +131,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 - A failed run opens on its first failed job, scrolled to its first error.
 - The view refreshes every 30 seconds (`--interval`). GitHub only provides the log of a job once it has completed:
   until then, its steps and their status are shown.
+- A run that waits for approval shows the environments it waits for. `a` opens a prompt with room for a comment:
+  `enter` approves the deployments, `ctrl+r` rejects them. You must be a required reviewer of the environment.
 - In a local clone, the repository is the one its git remotes point to: the one `gh repo set-default` chose, else
   `upstream`, `github` or `origin`.
 
@@ -146,6 +148,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `e` `E`                     | Next, previous error of the log                                        |
 | `/`, `n` `N`, `esc`         | Search the log or file, next, previous match, clear the search         |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
+| `a`                         | Approve or reject the deployments the run waits for                    |
 | `z`                         | Zoom the pane in and out                                               |
 | `r`                         | Refresh now                                                            |
 | `?`                         | Show the keys                                                          |

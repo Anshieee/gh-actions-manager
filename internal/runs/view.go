@@ -50,6 +50,7 @@ type runsView struct {
 	runsLoaded  bool
 	runsLoading bool
 	runsErr     error
+	runsSeq     int // counts the requests for the runs: only the response to the last one is shown
 	refreshedAt time.Time
 	runList     listCursor
 
@@ -82,6 +83,9 @@ type runsView struct {
 	fileKey   fileKey
 	fileAt    fileSelection
 	files     map[fileKey]*workflowFile
+
+	deployments map[int64]deploymentsSnapshot // run ID -> what it waits for
+	approval    *approval                     // the prompt that has the keyboard, nil if none
 
 	search    textinput.Model
 	searching bool // the search input has the keyboard
@@ -116,6 +120,7 @@ type listCursor struct {
 
 type (
 	runsMsg struct {
+		seq  int
 		runs []github.WorkflowRun
 		err  error
 	}
@@ -147,15 +152,8 @@ type runsViewOptions struct {
 }
 
 func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
-	search := textinput.New()
-	search.Prompt = "/"
-	search.Placeholder = "search the log, enter to find, esc to cancel"
-	styles := textinput.DefaultStyles(true)
-	styles.Cursor.Blink = false
-	for _, state := range []*textinput.StyleState{&styles.Focused, &styles.Blurred} {
-		state.Prompt, state.Text, state.Placeholder = styleAccent, lipgloss.NewStyle(), styleFaint
-	}
-	search.SetStyles(styles)
+	search := newTextInput("/")
+	search.Placeholder = "search, enter to find, esc to cancel"
 	return &runsView{
 		api:       api,
 		repo:      repo,
@@ -171,8 +169,30 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		textPane:  newTextPane(),
 		file:      newTextPane(),
 		files:     map[fileKey]*workflowFile{},
-		search:    search,
+
+		deployments: map[int64]deploymentsSnapshot{},
+		search:      search,
 	}
+}
+
+// newTextInput returns a text input in the view's colors. Its cursor doesn't blink.
+func newTextInput(prompt string) textinput.Model {
+	input := textinput.New()
+	input.Prompt = prompt
+	styles := textinput.DefaultStyles(true)
+	styles.Cursor.Blink = false
+	for _, state := range []*textinput.StyleState{&styles.Focused, &styles.Blurred} {
+		state.Prompt, state.Text = styleAccent, lipgloss.NewStyle()
+		state.Placeholder, state.Suggestion = styleFaint, styleFaint
+	}
+	input.SetStyles(styles)
+	return input
+}
+
+// setInputWidth fits an input, and scrolls its text so that the cursor stays in sight.
+func setInputWidth(input *textinput.Model, width int) {
+	input.SetWidth(width)
+	input.SetCursor(input.Position())
 }
 
 func (v *runsView) Init() tea.Cmd {
@@ -188,20 +208,22 @@ func (v *runsView) scheduleRefresh() tea.Cmd {
 
 func (v *runsView) loadRuns() tea.Cmd {
 	v.runsLoading = true
-	api, repo, filter, limit := v.api, v.repo, v.filter, v.limit
+	v.runsSeq++
+	seq, api, repo, filter, limit := v.runsSeq, v.api, v.repo, v.filter, v.limit
 	return func() tea.Msg {
 		runs, err := api.ListRuns(repo, filter, limit)
-		return runsMsg{runs: runs, err: err}
+		return runsMsg{seq: seq, runs: runs, err: err}
 	}
 }
 
+// loadJobs loads the jobs of a run, and what else shows with them: the deployments it waits for.
 func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
 	v.jobsLoading = true
 	api, repo := v.api, v.repo
-	return func() tea.Msg {
+	return tea.Batch(func() tea.Msg {
 		jobs, err := api.ListJobs(repo, run.ID)
 		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, jobs: jobs, err: err}
-	}
+	}, v.loadDeployments(run))
 }
 
 func (v *runsView) loadLog(j github.Job) tea.Cmd {
@@ -246,6 +268,11 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case logMsg:
 		v.logLoaded(msg)
 		return v, nil
+	case deploymentsMsg:
+		v.deploymentsLoaded(msg)
+		return v, nil
+	case reviewedMsg:
+		return v, v.reviewed(msg)
 	case fileMsg:
 		return v, v.fileLoaded(msg)
 	case loadMsg:
@@ -260,15 +287,21 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return v, tea.Batch(cmd, v.scheduleRefresh())
 	}
-	if v.searching {
-		var cmd tea.Cmd
+	// Anything else is for the input that has the keyboard, such as pasted text.
+	var cmd tea.Cmd
+	switch {
+	case v.searching:
 		v.search, cmd = v.search.Update(msg)
-		return v, cmd
+	case v.approval != nil:
+		v.approval.comment, cmd = v.approval.comment.Update(msg)
 	}
-	return v, nil
+	return v, cmd
 }
 
 func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
+	if msg.seq != v.runsSeq {
+		return nil
+	}
 	v.runsLoading = false
 	if msg.err != nil {
 		v.runsErr = msg.err
@@ -494,6 +527,9 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.searching {
 		return v.handleSearchKey(msg)
 	}
+	if v.approval != nil {
+		return v.handleApprovalKey(msg)
+	}
 	if key == "ctrl+c" || key == "q" {
 		return tea.Quit
 	}
@@ -532,6 +568,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.refresh()
 	case "v":
 		return v.toggleFile()
+	case "a":
+		return v.startApproval()
 	}
 	switch v.focus {
 	case paneRuns:
@@ -544,14 +582,14 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // handleClick focuses the pane clicked, and selects the run, job or step clicked, as the keys would. A click closes
-// the keys, and is ignored while the search input has the keyboard.
+// the keys, and is ignored while an input has the keyboard.
 func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	if m.Button != tea.MouseLeft {
 		return nil
 	}
 	v.status = ""
 	switch {
-	case v.searching:
+	case v.searching || v.approval != nil:
 		return nil
 	case v.help:
 		v.help = false
@@ -921,7 +959,7 @@ func (v *runsView) resize() {
 		p.viewport.SetWidth(max(0, l.log.w-2))
 		p.viewport.SetHeight(max(0, l.log.h-2))
 	}
-	v.search.SetWidth(max(10, v.width-4))
+	setInputWidth(&v.search, max(10, v.width-4))
 	v.clampRuns()
 	v.clampJobs()
 }

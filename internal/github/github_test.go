@@ -359,3 +359,40 @@ func TestRESTGetFileAt(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestRESTDeployments(t *testing.T) {
+	var posted string
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/pending_deployments" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Not a\nreviewer"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			posted = string(body)
+		}
+		writeJSON(w, http.StatusOK, []map[string]any{{
+			"environment": map[string]any{"id": 7, "name": "production"}, "wait_timer": 30, "wait_timer_started_at": nil,
+			"current_user_can_approve": true, "reviewers": []map[string]any{
+				{"type": "User", "reviewer": map[string]any{"login": "octocat"}},
+				{"type": "Team", "reviewer": map[string]any{"slug": "ops"}}}}})
+	})
+	got, err := a.PendingDeployments("owner/repo", 42)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if d := got[0]; d.Environment.ID != 7 || d.WaitTimer != 30 || !d.WaitTimerStartedAt.IsZero() ||
+		!d.CurrentUserCanApprove || d.Reviewers[0].Reviewer.Login != "octocat" || d.Reviewers[1].Reviewer.Slug != "ops" {
+		t.Errorf("got %+v", d)
+	}
+	if err := a.ReviewDeployments("owner/repo", 42, DeploymentReview{EnvironmentIDs: []int64{7}, State: StateApproved}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"environment_ids":[7],"state":"approved","comment":""}`; posted != want {
+		t.Errorf("posted %s, want %s", posted, want)
+	}
+	err = a.ReviewDeployments("owner/repo", 43, DeploymentReview{})
+	if ErrorStatus(err) != http.StatusForbidden || ErrorMessage(err) != "Not a reviewer" {
+		t.Errorf("refused: %d %q", ErrorStatus(err), ErrorMessage(err))
+	}
+}

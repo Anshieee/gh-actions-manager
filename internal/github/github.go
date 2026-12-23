@@ -53,6 +53,10 @@ type API interface {
 	// JobLog returns the plain-text log of a job. It wraps ErrNotFound when GitHub has no log for the job: it has
 	// not completed yet, or its log has expired.
 	JobLog(repo string, jobID int64) (io.ReadCloser, error)
+	// PendingDeployments returns the deployments a waiting run waits for.
+	PendingDeployments(repo string, runID int64) ([]PendingDeployment, error)
+	// ReviewDeployments approves or rejects the deployments of a run to environments.
+	ReviewDeployments(repo string, runID int64, review DeploymentReview) error
 }
 
 // restClient is implemented by go-gh's *api.RESTClient and by anonymousClient.
@@ -317,6 +321,80 @@ func (r *restAPI) JobLog(repo string, jobID int64) (io.ReadCloser, error) {
 		return nil, wrapNotFound(err, http.StatusNotFound, http.StatusGone)
 	}
 	return resp.Body, nil
+}
+
+// Environment is a deployment environment of a repository.
+type Environment struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// PendingDeployment is a deployment that waits for its environment's protection rules: a review, a timer.
+type PendingDeployment struct {
+	Environment           Environment `json:"environment"`
+	WaitTimer             int         `json:"wait_timer"`            // in minutes, 0 for none
+	WaitTimerStartedAt    time.Time   `json:"wait_timer_started_at"` // zero if it hasn't started
+	CurrentUserCanApprove bool        `json:"current_user_can_approve"`
+	Reviewers             []Reviewer  `json:"reviewers"`
+}
+
+// Reviewer is a user or a team who can approve deployments to an environment.
+type Reviewer struct {
+	Type     string `json:"type"` // User or Team
+	Reviewer struct {
+		Login string `json:"login"` // a user's
+		Slug  string `json:"slug"`  // a team's
+	} `json:"reviewer"`
+}
+
+// States of a DeploymentReview.
+const (
+	StateApproved = "approved"
+	StateRejected = "rejected"
+)
+
+// DeploymentReview is the answer to pending deployments. GitHub requires the comment field, which can be empty.
+type DeploymentReview struct {
+	EnvironmentIDs []int64 `json:"environment_ids"`
+	State          string  `json:"state"`
+	Comment        string  `json:"comment"`
+}
+
+func (r *restAPI) PendingDeployments(repo string, runID int64) ([]PendingDeployment, error) {
+	var deployments []PendingDeployment
+	err := r.client.Do(http.MethodGet, pendingDeploymentsPath(repo, runID), nil, &deployments)
+	return deployments, wrapNotFound(err, http.StatusNotFound)
+}
+
+func (r *restAPI) ReviewDeployments(repo string, runID int64, review DeploymentReview) error {
+	body, err := json.Marshal(review)
+	if err != nil {
+		return err
+	}
+	return r.client.Do(http.MethodPost, pendingDeploymentsPath(repo, runID), bytes.NewReader(body), nil)
+}
+
+func pendingDeploymentsPath(repo string, runID int64) string {
+	return fmt.Sprintf("%s/actions/runs/%d/pending_deployments", repoPath(repo), runID)
+}
+
+// ErrorMessage returns what GitHub said when it refused a request, without the request's URL, on one line. Any other
+// error is as it is.
+func ErrorMessage(err error) string {
+	var httpErr *api.HTTPError
+	if errors.As(err, &httpErr) && httpErr.Message != "" {
+		return strings.Join(strings.Fields(httpErr.Message), " ")
+	}
+	return err.Error()
+}
+
+// ErrorStatus returns the HTTP status GitHub refused a request with, 0 for any other error.
+func ErrorStatus(err error) int {
+	var httpErr *api.HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode
+	}
+	return 0
 }
 
 func repoPath(repo string) string {

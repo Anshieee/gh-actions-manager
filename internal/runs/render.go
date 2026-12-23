@@ -283,6 +283,9 @@ func (v *runsView) renderFooter() string {
 	if v.searching {
 		return fit(v.search.View(), v.width)
 	}
+	if v.approval != nil {
+		return v.renderApproval()
+	}
 	if v.status != "" {
 		return fit(" "+v.status, v.width)
 	}
@@ -306,6 +309,9 @@ func (v *runsView) hints() []string {
 		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", "tab 1-3 pane", "w wrap", "z zoom"}
 	default:
 		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", "tab 1-3 pane", "v file", "t time", "w wrap", "z zoom"}
+	}
+	if run, ok := v.selectedRun(); ok && run.Status == "waiting" && !v.help && v.focus != paneLog {
+		hints = slices.Insert(hints, 2, "a approve")
 	}
 	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
 		hints = hints[:len(hints)-1]
@@ -394,14 +400,18 @@ func (v *runsView) runLines(r rect) []string {
 		if run.Name == firstLine(run.DisplayTitle) { // runs that aren't triggered by a commit, e.g. Dependabot's
 			name = number
 		}
-		details := []string{name, run.HeadBranch, run.Event}
+		details := []string{name}
+		if run.Status == "waiting" { // first, as the end of the line is often cut
+			details = append(details, "waiting", v.waitingFor(run))
+		}
+		details = append(details, run.HeadBranch, run.Event)
 		if run.Actor.Login != "" {
 			details = append(details, run.Actor.Login)
 		}
 		details = append(details, timeAgo(started, now))
 		if run.Status == "completed" {
 			details = append(details, elapsed(started, run.UpdatedAt, now))
-		} else {
+		} else if run.Status != "waiting" {
 			details = append(details, statusText(run.Status, run.Conclusion))
 		}
 		lines = append(lines,
@@ -434,7 +444,10 @@ func (v *runsView) jobsTitle() string {
 	if !ok {
 		return "[2] Jobs"
 	}
-	title := fmt.Sprintf("[2] Jobs · %s #%d", run.Name, run.RunNumber)
+	title := "[2] Jobs · " + runName(run)
+	if names := v.waitingFor(run); names != "" {
+		title += " · waiting for " + names
+	}
 	if v.jobsLoading && v.jobsLoaded {
 		title += " · refreshing…"
 	}
