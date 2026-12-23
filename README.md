@@ -141,9 +141,10 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `↑` `↓` (`k` `j`)           | Select a run or a job, scroll the log                                  |
 | `enter`                     | Go to the jobs, then to the log                                        |
 | `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |
-| `[` `]`                     | Previous, next step of the log                                         |
+| `v`                         | View the run's workflow file at the run's commit, or the log again     |
+| `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
-| `/`, `n` `N`, `esc`         | Search the log, next, previous match, clear the search                 |
+| `/`, `n` `N`, `esc`         | Search the log or file, next, previous match, clear the search         |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
 | `z`                         | Zoom the pane in and out                                               |
 | `r`                         | Refresh now                                                            |

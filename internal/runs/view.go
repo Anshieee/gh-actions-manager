@@ -3,15 +3,12 @@ package runs
 import (
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textinput"
-	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
@@ -74,27 +71,23 @@ type runsView struct {
 	logLoading bool
 	logErr     error
 	logCache   *logCache
-	logView    viewport.Model
-	logLines   []string
-	stepLines  map[int]int // step number -> index of its title in logLines
+	textPane               // the log as shown
+	stepLines  map[int]int // step number -> index of its title in lines
 	errorLines []int       // indexes of the error lines, or of the failed steps' titles if there are none
 	timestamps bool
 
+	// The workflow file of the selected run, which the log pane shows instead of the log when fileShown is set.
+	fileShown bool
+	file      textPane
+	fileKey   fileKey
+	fileAt    fileSelection
+	files     map[fileKey]*workflowFile
+
 	search    textinput.Model
 	searching bool // the search input has the keyboard
-	query     string
-	matches   []int // indexes of the lines matching query
-	lastJump  jump
 
 	// seq counts selection changes per pane: a debounced load for an older selection is dropped.
 	seq [3]int
-}
-
-// jump is where the last jump to an error, a search match or a step took the log pane.
-type jump struct {
-	what   string // "error", "match"
-	index  int
-	offset int // the pane's offset right after the jump
 }
 
 type jobsSnapshot struct {
@@ -163,9 +156,6 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		state.Prompt, state.Text, state.Placeholder = styleAccent, lipgloss.NewStyle(), styleFaint
 	}
 	search.SetStyles(styles)
-	logView := viewport.New()
-	logView.FillHeight = true
-	logView.SetHorizontalStep(8)
 	return &runsView{
 		api:       api,
 		repo:      repo,
@@ -178,7 +168,9 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		jobsCache: map[int64]jobsSnapshot{},
 		expanded:  map[int64]bool{},
 		logCache:  newLogCache(20),
-		logView:   logView,
+		textPane:  newTextPane(),
+		file:      newTextPane(),
+		files:     map[fileKey]*workflowFile{},
 		search:    search,
 	}
 }
@@ -254,6 +246,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case logMsg:
 		v.logLoaded(msg)
 		return v, nil
+	case fileMsg:
+		return v, v.fileLoaded(msg)
 	case loadMsg:
 		if msg.seq != v.seq[msg.pane] {
 			return v, nil
@@ -379,9 +373,14 @@ func (v *runsView) clearJobs() {
 	v.jobSelectionChanged()
 }
 
-// jobSelectionChanged shows the log of the selected job, loading it if needed. A job that hasn't completed has
-// no log yet: its steps are shown instead, and its log is loaded once a refresh finds it completed.
+// jobSelectionChanged shows the log of the selected job, and its definition when the workflow file shows.
 func (v *runsView) jobSelectionChanged() tea.Cmd {
+	return tea.Batch(v.showSelectedLog(), v.syncFile())
+}
+
+// showSelectedLog shows the log of the selected job, loading it if needed. A job that hasn't completed has
+// no log yet: its steps are shown instead, and its log is loaded once a refresh finds it completed.
+func (v *runsView) showSelectedLog() tea.Cmd {
 	j, ok := v.selectedJob()
 	if !ok {
 		v.seq[paneJobs]++
@@ -521,9 +520,9 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "esc":
 		switch {
-		case v.query != "":
-			v.clearSearch()
-			v.renderLog(true)
+		case v.text().query != "":
+			v.text().clearSearch()
+			v.renderText(true)
 		case v.zoomed:
 			v.zoomed = false
 			v.resize()
@@ -531,6 +530,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "r":
 		return v.refresh()
+	case "v":
+		return v.toggleFile()
 	}
 	switch v.focus {
 	case paneRuns:
@@ -593,7 +594,8 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 	}
 	switch {
 	case p == paneLog:
-		v.logView, _ = v.logView.Update(m)
+		p := v.text()
+		p.viewport, _ = p.viewport.Update(m)
 		return nil
 	case delta == 0:
 		return nil
@@ -645,7 +647,7 @@ func (v *runsView) setFocus(p pane) {
 	v.resize()
 }
 
-// refresh reloads the runs, the selected run's jobs, and the selected job's log if it failed to load.
+// refresh reloads the runs, the selected run's jobs, and the log or the workflow file shown if it failed to load.
 func (v *runsView) refresh() tea.Cmd {
 	var cmds []tea.Cmd
 	if !v.runsLoading {
@@ -659,7 +661,7 @@ func (v *runsView) refresh() tea.Cmd {
 		cmds = append(cmds, v.loadLog(v.logJob))
 		v.renderLog(false)
 	}
-	return tea.Batch(cmds...)
+	return tea.Batch(append(cmds, v.retryFile())...)
 }
 
 func (v *runsView) handleRunsKey(key string) tea.Cmd {
@@ -755,7 +757,7 @@ func (v *runsView) scrollToSelectedStep() {
 }
 
 func (v *runsView) handleLogKey(key string) tea.Cmd {
-	lv := &v.logView
+	lv := &v.text().viewport
 	switch key {
 	case "up", "k":
 		lv.ScrollUp(1)
@@ -780,7 +782,13 @@ func (v *runsView) handleLogKey(key string) tea.Cmd {
 	case "w":
 		lv.SoftWrap = !lv.SoftWrap
 		lv.SetXOffset(0)
+		if v.fileShown {
+			v.renderFile(true)
+		}
 	case "t":
+		if v.fileShown {
+			return nil
+		}
 		v.timestamps = !v.timestamps
 		top := v.lineAtTop()
 		v.renderLog(false)
@@ -789,17 +797,18 @@ func (v *runsView) handleLogKey(key string) tea.Cmd {
 		v.jumpToStep(1)
 	case "[":
 		v.jumpToStep(-1)
-	case "e":
-		v.jumpTo(v.errorLines, 1, "error")
-	case "E":
-		v.jumpTo(v.errorLines, -1, "error")
+	case "e", "E":
+		if v.fileShown {
+			return nil
+		}
+		v.jumpTo(v.errorLines, map[string]int{"e": 1, "E": -1}[key], "error")
 	case "n":
-		v.jumpTo(v.matches, 1, "match")
+		v.jumpTo(v.text().matches, 1, "match")
 	case "N":
-		v.jumpTo(v.matches, -1, "match")
+		v.jumpTo(v.text().matches, -1, "match")
 	case "/":
 		v.searching = true
-		v.search.SetValue(v.query)
+		v.search.SetValue(v.text().query)
 		v.search.CursorEnd()
 		return v.search.Focus()
 	}
@@ -815,15 +824,16 @@ func (v *runsView) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		v.searching = false
 		v.search.Blur()
-		v.clearSearch()
-		v.query = v.search.Value()
-		v.renderLog(true)
+		p := v.text()
+		p.clearSearch()
+		p.query = v.search.Value()
+		v.renderText(true)
 		switch {
-		case v.query == "":
-		case len(v.matches) == 0:
-			v.status = fmt.Sprintf("No match for %q", v.query)
+		case p.query == "":
+		case len(p.matches) == 0:
+			v.status = fmt.Sprintf("No match for %q", p.query)
 		default:
-			v.jumpTo(v.matches, 1, "match")
+			v.jumpTo(p.matches, 1, "match")
 		}
 		return nil
 	}
@@ -832,62 +842,32 @@ func (v *runsView) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
-func (v *runsView) clearSearch() {
-	v.query, v.matches, v.lastJump = "", nil, jump{}
+// jumpTo scrolls the log pane to the next (delta 1) or previous (-1) of lines, and says which one it is.
+func (v *runsView) jumpTo(lines []int, delta int, what string) {
+	i, ok := v.text().jumpTo(lines, delta, what)
+	switch {
+	case ok:
+		v.status = fmt.Sprintf("%s%s %d of %d", strings.ToUpper(what[:1]), what[1:], i+1, len(lines))
+	case v.fileShown:
+		v.status = "No " + what + " in this file"
+	default:
+		v.status = "No " + what + " in this log"
+	}
 }
 
-// jumpTo scrolls the log pane to the next (delta 1) or previous (-1) of lines, sorted: after the last one jumped
-// to if the pane hasn't moved since, else from the top of the pane.
-func (v *runsView) jumpTo(lines []int, delta int, what string) {
-	n := len(lines)
-	if n == 0 {
-		v.status = "No " + what + " in this log"
+// jumpToStep scrolls to the title of the next or previous step, or to the next or previous job of the workflow file.
+func (v *runsView) jumpToStep(delta int) {
+	if v.fileShown {
+		v.file.jumpToTitle(v.fileJobLines(), delta)
 		return
 	}
-	var next int
-	if v.lastJump.what == what && v.lastJump.offset == v.logView.YOffset() && v.lastJump.index < n {
-		next = v.lastJump.index + delta
-	} else {
-		next = sort.SearchInts(lines, v.lineAtTop())
-		if delta < 0 {
-			next--
-		}
-	}
-	next = (next%n + n) % n
-	v.scrollToLine(lines[next], 1)
-	v.lastJump = jump{what: what, index: next, offset: v.logView.YOffset()}
-	v.status = fmt.Sprintf("%s%s %d of %d", strings.ToUpper(what[:1]), what[1:], next+1, n)
-}
-
-// jumpToStep scrolls to the title of the next or previous step.
-func (v *runsView) jumpToStep(delta int) {
 	var titles []int
 	for _, s := range v.logJobSteps() {
 		if line, ok := v.stepLines[s.Number]; ok {
 			titles = append(titles, line)
 		}
 	}
-	if len(titles) == 0 {
-		return
-	}
-	top := v.lineAtTop()
-	target := titles[0]
-	if delta > 0 {
-		target = titles[len(titles)-1]
-		for _, line := range titles {
-			if line > top {
-				target = line
-				break
-			}
-		}
-	} else {
-		for _, line := range titles {
-			if line < top {
-				target = line
-			}
-		}
-	}
-	v.scrollToLine(target, 0)
+	v.jumpToTitle(titles, delta)
 }
 
 func (v *runsView) logJobSteps() []github.Step {
@@ -901,48 +881,6 @@ func (v *runsView) logJobSteps() []github.Step {
 	return v.logJob.Steps
 }
 
-// contextLines is how many lines are kept above a line jumped to, as context.
-const contextLines = 3
-
-// scrollToLine scrolls the log pane so that line is at its top, or context lines below it.
-func (v *runsView) scrollToLine(line, context int) {
-	if context > 0 {
-		context = min(contextLines, v.logView.Height()/3)
-	}
-	v.logView.SetYOffset(v.visualLine(max(0, line-context)))
-}
-
-// visualLine returns the row of the pane's content a line of the log starts on, which differs from its index
-// when long lines are wrapped.
-func (v *runsView) visualLine(line int) int {
-	if !v.logView.SoftWrap {
-		return line
-	}
-	width := max(1, v.logView.Width())
-	row := 0
-	for _, l := range v.logLines[:min(line, len(v.logLines))] {
-		row += max(1, (ansi.StringWidth(l)+width-1)/width)
-	}
-	return row
-}
-
-// lineAtTop returns the index of the log line at the top of the log pane.
-func (v *runsView) lineAtTop() int {
-	offset := v.logView.YOffset()
-	if !v.logView.SoftWrap {
-		return offset
-	}
-	width := max(1, v.logView.Width())
-	row := 0
-	for i, l := range v.logLines {
-		row += max(1, (ansi.StringWidth(l)+width-1)/width)
-		if row > offset {
-			return i
-		}
-	}
-	return len(v.logLines)
-}
-
 // revealFailure scrolls a failed job's log to its first error, with the lines before it, which usually say
 // what went wrong.
 func (v *runsView) revealFailure() {
@@ -950,7 +888,7 @@ func (v *runsView) revealFailure() {
 		return
 	}
 	line := v.errorLines[0]
-	v.logView.SetYOffset(v.visualLine(max(0, line-v.logView.Height()*2/3)))
+	v.viewport.SetYOffset(v.visualLine(max(0, line-v.viewport.Height()*2/3)))
 }
 
 func (v *runsView) clampRuns() {
@@ -979,8 +917,10 @@ func clampOffset(offset, index, visible, n int) int {
 // resize fits the panes to the window.
 func (v *runsView) resize() {
 	l := v.layout()
-	v.logView.SetWidth(max(0, l.log.w-2))
-	v.logView.SetHeight(max(0, l.log.h-2))
+	for _, p := range []*textPane{&v.textPane, &v.file} {
+		p.viewport.SetWidth(max(0, l.log.w-2))
+		p.viewport.SetHeight(max(0, l.log.h-2))
+	}
 	v.search.SetWidth(max(10, v.width-4))
 	v.clampRuns()
 	v.clampJobs()

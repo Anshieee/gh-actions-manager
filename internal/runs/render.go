@@ -230,7 +230,7 @@ func (v *runsView) render() string {
 			jobs = box(v.jobsTitle(), v.jobLines(l.jobs), l.jobs.w, l.jobs.h, v.focus == paneJobs)
 		}
 		if l.log.h > 0 {
-			log = box(v.logTitle(), strings.Split(v.logView.View(), "\n"), l.log.w, l.log.h, v.focus == paneLog)
+			log = box(v.logTitle(), strings.Split(v.text().viewport.View(), "\n"), l.log.w, l.log.h, v.focus == paneLog)
 		}
 		switch {
 		case l.side:
@@ -299,11 +299,13 @@ func (v *runsView) hints() []string {
 		hints = []string{"? or esc close", "shift+drag selects text (option+drag on macOS)", "↑↓ scroll"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
-		hints = []string{"↑↓ select", "enter jobs", "tab 1-3 pane", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter jobs", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
 	case v.focus == paneJobs:
-		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
+	case v.fileShown:
+		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", "tab 1-3 pane", "w wrap", "z zoom"}
 	default:
-		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", "tab 1-3 pane", "t time", "w wrap", "z zoom"}
+		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", "tab 1-3 pane", "v file", "t time", "w wrap", "z zoom"}
 	}
 	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
 		hints = hints[:len(hints)-1]
@@ -494,18 +496,24 @@ func (v *runsView) jobLines(r rect) []string {
 }
 
 func (v *runsView) logTitle() string {
-	if v.logJob.ID == 0 {
+	var title string
+	switch {
+	case v.fileShown:
+		title = v.fileTitle()
+	case v.logJob.ID == 0:
 		return "[3] Log"
+	default:
+		title = "[3] Log · " + v.logJob.Name
+		if v.timestamps {
+			title += " · times"
+		}
 	}
-	title := "[3] Log · " + v.logJob.Name
-	if v.timestamps {
-		title += " · times"
-	}
-	if v.logView.SoftWrap {
+	p := v.text()
+	if p.viewport.SoftWrap {
 		title += " · wrapped"
 	}
-	if v.query != "" {
-		title += fmt.Sprintf(" · /%s (%d)", v.query, len(v.matches))
+	if p.query != "" {
+		title += fmt.Sprintf(" · /%s (%d)", p.query, len(p.matches))
 	}
 	return title
 }
@@ -599,9 +607,9 @@ func summarize(jobs []github.Job) (status, conclusion string) {
 // renderLog fills the log pane for the selected job: its log split into steps, or what is known while there is
 // none. With keepOffset, the pane stays where it was scrolled to.
 func (v *runsView) renderLog(keepOffset bool) {
-	v.logLines, v.stepLines, v.errorLines, v.matches = nil, map[int]int{}, nil, nil
+	v.lines, v.stepLines, v.errorLines, v.matches = nil, map[int]int{}, nil, nil
 	j := v.logJob
-	add := func(line string) { v.logLines = append(v.logLines, line) }
+	add := func(line string) { v.lines = append(v.lines, line) }
 	switch {
 	case j.ID == 0:
 		if v.jobsLoaded && len(v.jobs) > 0 {
@@ -610,9 +618,9 @@ func (v *runsView) renderLog(keepOffset bool) {
 	case v.log != nil:
 		var failedTitles []int
 		for _, s := range v.log.steps {
-			v.stepLines[s.step.Number] = len(v.logLines)
+			v.stepLines[s.step.Number] = len(v.lines)
 			if failed(s.step.Conclusion) {
-				failedTitles = append(failedTitles, len(v.logLines))
+				failedTitles = append(failedTitles, len(v.lines))
 			}
 			add(stepTitle(s.step, v.now()))
 			if s.step.Conclusion == "skipped" {
@@ -624,15 +632,9 @@ func (v *runsView) renderLog(keepOffset bool) {
 					continue
 				}
 				if isError {
-					v.errorLines = append(v.errorLines, len(v.logLines))
+					v.errorLines = append(v.errorLines, len(v.lines))
 				}
-				if v.query != "" {
-					var matched bool
-					if line, matched = highlight(line, v.query); matched {
-						v.matches = append(v.matches, len(v.logLines))
-					}
-				}
-				add(line)
+				add(v.highlight(line))
 			}
 			if s.truncated {
 				add(styleYellow.Render(fmt.Sprintf("This step's log is too long to show in full, see %s#step:%d:1",
@@ -644,7 +646,7 @@ func (v *runsView) renderLog(keepOffset bool) {
 		}
 	default:
 		for _, s := range j.Steps {
-			v.stepLines[s.Number] = len(v.logLines)
+			v.stepLines[s.Number] = len(v.lines)
 			add(stepTitle(s, v.now()))
 		}
 		if len(j.Steps) > 0 {
@@ -660,16 +662,7 @@ func (v *runsView) renderLog(keepOffset bool) {
 				"This view refreshes by itself."))
 		}
 	}
-	offset, x := v.logView.YOffset(), v.logView.XOffset()
-	v.logView.SetContentLines(v.logLines)
-	if keepOffset {
-		v.logView.SetYOffset(offset)
-		v.logView.SetXOffset(x)
-	} else {
-		v.logView.GotoTop()
-		v.logView.SetXOffset(0)
-	}
-	v.lastJump = jump{}
+	v.setLines(keepOffset)
 }
 
 // stepTitle is the title line of a step in the log.

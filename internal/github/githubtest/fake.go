@@ -23,6 +23,7 @@ type Fake struct {
 	Logs     map[int64]string                // job ID -> raw log
 	filters  []github.RunFilter              // the filter of each ListRuns call
 	Err      error                           // returned by every call when set
+	Errs     map[string]error                // method name -> error returned by its calls
 	calls    map[string]int                  // method name -> number of calls
 	Puts     []FilePut
 }
@@ -39,6 +40,7 @@ func NewFake() *Fake {
 		Runs:     map[string][]github.WorkflowRun{},
 		Jobs:     map[int64][]github.Job{},
 		Logs:     map[int64]string{},
+		Errs:     map[string]error{},
 		calls:    map[string]int{},
 	}
 }
@@ -62,6 +64,9 @@ func (f *Fake) record(method string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls[method]++
+	if err := f.Errs[method]; err != nil {
+		return err
+	}
 	return f.Err
 }
 
@@ -129,6 +134,20 @@ func (f *Fake) GetFile(repo, path string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("file %s of %s: %w", path, repo, github.ErrNotFound)
 	}
 	return []byte(content), "sha-of-" + path, nil
+}
+
+// AddFileAt adds a file as it is at ref, for GetFileAt.
+func (f *Fake) AddFileAt(repo, path, ref, content string) { f.AddFile(repo+"@"+ref, path, content) }
+
+func (f *Fake) GetFileAt(repo, path, ref string) ([]byte, error) {
+	if err := f.record("GetFileAt"); err != nil {
+		return nil, err
+	}
+	content, ok := f.files[repo+"@"+ref][path]
+	if !ok {
+		return nil, fmt.Errorf("file %s of %s at %s: %w", path, repo, ref, github.ErrNotFound)
+	}
+	return []byte(content), nil
 }
 
 func (f *Fake) PutFile(repo, path, message string, content []byte, sha string) error {

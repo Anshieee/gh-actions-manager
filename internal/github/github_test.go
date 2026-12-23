@@ -341,3 +341,21 @@ func TestRESTJobLogFollowsRedirectWithoutToken(t *testing.T) {
 		t.Errorf("missing log: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestRESTGetFileAt(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/contents/.github/workflows/ci.yml" || r.URL.Query().Get("ref") != "a/b&c" {
+			notFoundHandler(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"encoding": "base64",
+			"content": base64.StdEncoding.EncodeToString([]byte(sampleWorkflow))})
+	})
+	content, err := a.GetFileAt("owner/repo", ".github/workflows/ci.yml", "a/b&c")
+	if err != nil || string(content) != sampleWorkflow {
+		t.Errorf("content = %q, %v", content, err)
+	}
+	if _, err := a.GetFileAt("owner/repo", ".github/workflows/ci.yml", "main"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

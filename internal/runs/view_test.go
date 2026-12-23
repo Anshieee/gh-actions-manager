@@ -246,7 +246,7 @@ func TestRunsViewJobsTree(t *testing.T) {
 	if _, n := tv.selectedJobAndStep(); n != 2 {
 		t.Errorf("selected step %d, want 2", n)
 	}
-	if top, line := tv.lineAtTop(), tv.stepLines[2]; line < top || line >= top+tv.logView.Height() {
+	if top, line := tv.lineAtTop(), tv.stepLines[2]; line < top || line >= top+tv.viewport.Height() {
 		t.Errorf("log at line %d, want step 2's title at %d visible", top, line)
 	}
 	tv.press("left")
@@ -362,19 +362,19 @@ func TestRunsViewLogNavigation(t *testing.T) {
 	if tv.status != "Match 2 of 11" {
 		t.Errorf("after n n N: %q", tv.status)
 	}
-	if !strings.Contains(tv.logView.GetContent(), highlightOn+"cleanup line 9"+highlightOff) {
+	if !strings.Contains(tv.viewport.GetContent(), highlightOn+"cleanup line 9"+highlightOff) {
 		t.Error("matches should be highlighted")
 	}
 	if !strings.Contains(tv.screen(), "/cleanup LINE 9 (11)") {
 		t.Error("the log pane's title should show the search")
 	}
 	tv.press("esc")
-	if tv.query != "" || strings.Contains(tv.logView.GetContent(), highlightOn) {
+	if tv.query != "" || strings.Contains(tv.viewport.GetContent(), highlightOn) {
 		t.Error("esc should clear the search")
 	}
 
 	tv.press("t")
-	if !strings.Contains(ansi.Strip(tv.logView.GetContent()), "10:00:09 --- FAIL: TestX") {
+	if !strings.Contains(ansi.Strip(tv.viewport.GetContent()), "10:00:09 --- FAIL: TestX") {
 		t.Error("t should show the time of each line")
 	}
 }
@@ -597,29 +597,29 @@ func TestRunsViewWheel(t *testing.T) {
 	}
 
 	// Over the log, it scrolls 3 lines a notch, and sideways with the horizontal wheel.
-	tv.logView.GotoTop()
+	tv.viewport.GotoTop()
 	tv.wheel(80, 5, tea.MouseWheelDown)
-	if got := tv.logView.YOffset(); got != 3 {
+	if got := tv.viewport.YOffset(); got != 3 {
 		t.Errorf("after the wheel down over the log: offset %d, want 3", got)
 	}
 	tv.wheel(80, 5, tea.MouseWheelUp)
-	if got := tv.logView.YOffset(); got != 0 {
+	if got := tv.viewport.YOffset(); got != 0 {
 		t.Errorf("after the wheel up over the log: offset %d, want 0", got)
 	}
 	tv.wheel(80, 5, tea.MouseWheelRight)
-	if got := tv.logView.XOffset(); got != 8 {
+	if got := tv.viewport.XOffset(); got != 8 {
 		t.Errorf("after the wheel right over the log: x offset %d, want 8", got)
 	}
 
 	// Not over the keys; still while searching.
 	tv.press("?")
 	tv.wheel(80, 5, tea.MouseWheelDown)
-	if got := tv.logView.YOffset(); got != 0 {
+	if got := tv.viewport.YOffset(); got != 0 {
 		t.Errorf("the wheel over the keys scrolled the log to %d", got)
 	}
 	tv.press("?", "/")
 	tv.wheel(80, 5, tea.MouseWheelDown)
-	if got := tv.logView.YOffset(); got != 3 || !tv.searching {
+	if got := tv.viewport.YOffset(); got != 3 || !tv.searching {
 		t.Errorf("the wheel while searching: offset %d, searching %v", got, tv.searching)
 	}
 }

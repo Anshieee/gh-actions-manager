@@ -18,6 +18,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 		{"Everywhere", [][2]string{
 			{"tab, shift+tab", "next, previous pane"},
 			{"1 2 3", "go to the runs, the jobs, the log"},
+			{"v", "view the run's workflow file, or the log again"},
 			{"z", "zoom the pane in and out"},
 			{"r", "refresh now (the view also refreshes by itself)"},
 			{"q, ctrl+c", "quit"},
@@ -32,7 +33,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 		{"Log", [][2]string{
 			{"↑ ↓, pgup pgdn, g G", "scroll"},
 			{"← →", "scroll sideways"},
-			{"[ ]", "previous, next step"},
+			{"[ ]", "previous, next step, or job of the workflow file"},
 			{"e E", "next, previous error"},
 			{"/, n N, esc", "search, next, previous match, clear"},
 			{"t", "show the time of each line"},

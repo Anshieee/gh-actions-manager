@@ -42,6 +42,8 @@ type API interface {
 	ListDir(repo, dir string) ([]string, error)
 	// GetFile returns the content of a file on the default branch and its blob SHA, needed to update it.
 	GetFile(repo, path string) (content []byte, sha string, err error)
+	// GetFileAt returns the content of a file at ref, a commit SHA, branch or tag.
+	GetFileAt(repo, path, ref string) ([]byte, error)
 	// PutFile commits new content for an existing file to the default branch.
 	PutFile(repo, path, message string, content []byte, sha string) error
 	// ListRuns returns up to limit of the latest workflow runs, newest first.
@@ -147,12 +149,21 @@ func (r *restAPI) ListDir(repo, dir string) ([]string, error) {
 }
 
 func (r *restAPI) GetFile(repo, path string) ([]byte, string, error) {
+	return r.getFile(repo, path, "")
+}
+
+func (r *restAPI) GetFileAt(repo, path, ref string) ([]byte, error) {
+	content, _, err := r.getFile(repo, path, "?ref="+url.QueryEscape(ref))
+	return content, err
+}
+
+func (r *restAPI) getFile(repo, path, query string) ([]byte, string, error) {
 	var resp struct {
 		Content  string `json:"content"`
 		Encoding string `json:"encoding"`
 		SHA      string `json:"sha"`
 	}
-	if err := r.client.Do(http.MethodGet, repoPath(repo)+"/contents/"+escapePath(path), nil, &resp); err != nil {
+	if err := r.client.Do(http.MethodGet, repoPath(repo)+"/contents/"+escapePath(path)+query, nil, &resp); err != nil {
 		return nil, "", wrapNotFound(err, http.StatusNotFound)
 	}
 	if resp.Encoding != "base64" {
