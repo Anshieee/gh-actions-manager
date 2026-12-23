@@ -140,6 +140,8 @@ func (v *runsView) workflowsLoaded(msg workflowsMsg) {
 func (w *filterWindow) title() string { return "Filter runs" }
 func (w *filterWindow) form() *form   { return &w.fields }
 
+func (w *filterWindow) update(msg tea.Msg) tea.Cmd { return w.fields.update(msg) }
+
 func (w *filterWindow) notice() string {
 	if w.err == nil {
 		return ""
@@ -180,7 +182,7 @@ func (v *runsView) applyFilter(filter github.RunFilter) tea.Cmd {
 	if filter == v.filter {
 		return nil
 	}
-	v.filter = filter
+	v.filter, v.startedRun = filter, 0
 	v.runs, v.runsLoaded, v.runsErr, v.runList = nil, false, nil, listCursor{}
 	v.clearJobs()
 	return v.loadRuns()

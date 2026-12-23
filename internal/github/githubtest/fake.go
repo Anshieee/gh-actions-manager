@@ -32,6 +32,18 @@ type Fake struct {
 	Workflows   map[string][]github.Workflow // repo -> workflows
 	Artifacts   map[int64][]github.Artifact  // run ID -> artifacts
 	Zips        map[int64]string             // artifact ID -> its zip
+
+	DefaultBranches map[string]string   // repo -> default branch
+	Environments    map[string][]string // repo -> environments
+	Dispatches      []Dispatch
+	DispatchedRun   int64 // the run ID DispatchWorkflow returns
+}
+
+// Dispatch is a DispatchWorkflow call.
+type Dispatch struct {
+	WorkflowID int64
+	Ref        string
+	Inputs     map[string]string
 }
 
 // Review is a ReviewDeployments call.
@@ -59,6 +71,9 @@ func NewFake() *Fake {
 		Workflows:   map[string][]github.Workflow{},
 		Artifacts:   map[int64][]github.Artifact{},
 		Zips:        map[int64]string{},
+
+		DefaultBranches: map[string]string{},
+		Environments:    map[string][]string{},
 	}
 }
 
@@ -273,4 +288,28 @@ func (f *Fake) DownloadArtifact(repo string, artifactID int64) (io.ReadCloser, e
 		return nil, fmt.Errorf("artifact %d: %w", artifactID, github.ErrNotFound)
 	}
 	return io.NopCloser(strings.NewReader(content)), nil
+}
+
+func (f *Fake) DefaultBranch(repo string) (string, error) {
+	if err := f.record("DefaultBranch"); err != nil {
+		return "", err
+	}
+	return f.DefaultBranches[repo], nil
+}
+
+func (f *Fake) ListEnvironments(repo string) ([]string, error) {
+	if err := f.record("ListEnvironments"); err != nil {
+		return nil, err
+	}
+	return f.Environments[repo], nil
+}
+
+func (f *Fake) DispatchWorkflow(repo string, workflowID int64, ref string, inputs map[string]string) (int64, error) {
+	if err := f.record("DispatchWorkflow"); err != nil {
+		return 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Dispatches = append(f.Dispatches, Dispatch{workflowID, ref, inputs})
+	return f.DispatchedRun, nil
 }

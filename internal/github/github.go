@@ -59,6 +59,13 @@ type API interface {
 	DownloadArtifact(repo string, artifactID int64) (io.ReadCloser, error)
 	// ListWorkflows returns the workflows of a repository, disabled ones and those GitHub manages included.
 	ListWorkflows(repo string) ([]Workflow, error)
+	// DefaultBranch returns the name of a repository's default branch.
+	DefaultBranch(repo string) (string, error)
+	// ListEnvironments returns the names of a repository's deployment environments.
+	ListEnvironments(repo string) ([]string, error)
+	// DispatchWorkflow starts a workflow by hand on ref, a branch or tag. It returns the ID of the new run, 0 when
+	// GitHub doesn't say, as older GitHub Enterprise Server versions don't.
+	DispatchWorkflow(repo string, workflowID int64, ref string, inputs map[string]string) (runID int64, err error)
 	// PendingDeployments returns the deployments a waiting run waits for.
 	PendingDeployments(repo string, runID int64) ([]PendingDeployment, error)
 	// ReviewDeployments approves or rejects the deployments of a run to environments.
@@ -394,6 +401,65 @@ func (r *restAPI) ListWorkflows(repo string) ([]Workflow, error) {
 		}
 	}
 	return workflows, nil
+}
+
+func (r *restAPI) DefaultBranch(repo string) (string, error) {
+	var resp struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	err := r.client.Do(http.MethodGet, repoPath(repo), nil, &resp)
+	return resp.DefaultBranch, wrapNotFound(err, http.StatusNotFound)
+}
+
+func (r *restAPI) ListEnvironments(repo string) ([]string, error) {
+	var names []string
+	for page := 1; page <= maxPages; page++ {
+		var resp struct {
+			TotalCount   int           `json:"total_count"`
+			Environments []Environment `json:"environments"`
+		}
+		p := fmt.Sprintf("%s/environments?per_page=%d&page=%d", repoPath(repo), maxPerPage, page)
+		if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
+			return nil, wrapNotFound(err, http.StatusNotFound)
+		}
+		for _, e := range resp.Environments {
+			names = append(names, e.Name)
+		}
+		if len(resp.Environments) == 0 || len(names) >= resp.TotalCount {
+			break
+		}
+	}
+	return names, nil
+}
+
+func (r *restAPI) DispatchWorkflow(repo string, workflowID int64, ref string, inputs map[string]string) (int64, error) {
+	request := map[string]any{"ref": ref, "inputs": inputs, "return_run_details": true}
+	runID, err := r.dispatch(repo, workflowID, request)
+	// A server that doesn't know return_run_details may refuse it, starting nothing.
+	if err != nil && strings.Contains(ErrorMessage(err), "return_run_details") {
+		delete(request, "return_run_details")
+		return r.dispatch(repo, workflowID, request)
+	}
+	return runID, err
+}
+
+func (r *restAPI) dispatch(repo string, workflowID int64, request map[string]any) (int64, error) {
+	body, err := json.Marshal(request)
+	if err != nil {
+		return 0, err
+	}
+	p := fmt.Sprintf("%s/actions/workflows/%d/dispatches", repoPath(repo), workflowID)
+	resp, err := r.client.Request(http.MethodPost, p, bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var details struct {
+		RunID int64 `json:"workflow_run_id"`
+	}
+	// The run has started, whatever the body says: without its ID, it only isn't selected.
+	_ = json.NewDecoder(resp.Body).Decode(&details)
+	return details.RunID, nil
 }
 
 // Environment is a deployment environment of a repository.

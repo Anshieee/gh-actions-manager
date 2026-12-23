@@ -454,3 +454,71 @@ func TestRESTArtifacts(t *testing.T) {
 		t.Errorf("expired: %v", err)
 	}
 }
+
+func TestRESTDispatchWorkflow(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refuse  bool // the server doesn't know return_run_details
+		status  int
+		want    int64
+		wantLen int // requests
+	}{
+		{"run ID", false, http.StatusOK, 77, 1},
+		{"no content", false, http.StatusNoContent, 0, 1},
+		{"older server", true, http.StatusNoContent, 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posted []string
+			a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/repos/owner/repo/actions/workflows/5/dispatches" {
+					notFoundHandler(w, r)
+					return
+				}
+				body, _ := io.ReadAll(r.Body)
+				posted = append(posted, string(body))
+				switch {
+				case tc.refuse && strings.Contains(string(body), "return_run_details"):
+					writeJSON(w, http.StatusUnprocessableEntity,
+						map[string]string{"message": `"return_run_details" is not a permitted key.`})
+				case tc.status == http.StatusNoContent:
+					w.WriteHeader(tc.status)
+				default:
+					writeJSON(w, tc.status, map[string]any{"workflow_run_id": 77})
+				}
+			})
+			got, err := a.DispatchWorkflow("owner/repo", 5, "main", map[string]string{"dry-run": "true"})
+			if err != nil || got != tc.want || len(posted) != tc.wantLen {
+				t.Fatalf("got %d, %v, after %q", got, err, posted)
+			}
+			if want := `{"inputs":{"dry-run":"true"},"ref":"main","return_run_details":true}`; posted[0] != want {
+				t.Errorf("posted %s, want %s", posted[0], want)
+			}
+			if _, err := a.DispatchWorkflow("owner/repo", 6, "main", nil); ErrorStatus(err) != http.StatusNotFound {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestRESTRepositoryDetails(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo":
+			writeJSON(w, http.StatusOK, map[string]string{"default_branch": "trunk"})
+		case "/repos/owner/repo/environments":
+			writeJSON(w, http.StatusOK, map[string]any{"total_count": 2,
+				"environments": []map[string]any{{"id": 1, "name": "env" + r.URL.Query().Get("page")}}})
+		default:
+			notFoundHandler(w, r)
+		}
+	})
+	if branch, err := a.DefaultBranch("owner/repo"); err != nil || branch != "trunk" {
+		t.Errorf("default branch %q, %v", branch, err)
+	}
+	if envs, err := a.ListEnvironments("owner/repo"); err != nil || !slices.Equal(envs, []string{"env1", "env2"}) {
+		t.Errorf("environments %v, %v", envs, err)
+	}
+	if _, err := a.ListEnvironments("owner/none"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

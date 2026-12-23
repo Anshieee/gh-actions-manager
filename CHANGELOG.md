@@ -18,6 +18,8 @@
 - `/` in the runs pane of the `runs` view opens a window to change the filter the flags set: pick a workflow and a
   status from lists, and complete branches, users and events
 - The `runs` view lists the artifacts of the selected run, and `enter` downloads and unzips one into `./NAME`
+- `d` in the runs pane of the `runs` view runs a workflow by hand (`workflow_dispatch`), with a form for its inputs, and
+  selects the new run
 
 ## v2.1.0
 

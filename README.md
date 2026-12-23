@@ -108,6 +108,7 @@ requests per hour.
 Updating a **remote** repository commits to it, so the token needs push access to that repository.
 
 The `runs` view uses the same token to read the runs, jobs, logs and artifacts of a repository.
+Running a workflow by hand needs write access to the repository's Actions (the `repo` scope for a classic token).
 
 ## Commands
 
@@ -133,6 +134,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
   until then, its steps and their status are shown.
 - A run that waits for approval shows the environments it waits for. `a` opens a prompt with room for a comment:
   `enter` approves the deployments, `ctrl+r` rejects them. You must be a required reviewer of the environment.
+- `d` in the runs pane starts a workflow that has a `workflow_dispatch` trigger, on a branch or tag, with a form for its
+  inputs. The new run is selected when it appears.
 - When the selected run has artifacts, a pane lists them with their size and when they expire. `enter` there downloads
   one and unzips it into a new folder named after it, in the current directory. It never overwrites: if the folder
   exists, it says so and downloads nothing. Downloading needs a token, even from a public repository.
@@ -150,6 +153,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
 | `/`                         | In the runs: filter them by workflow, branch, user, event or status    |
+| `d`                         | In the runs: run a workflow by hand                                    |
 | `/`, `n` `N`, `esc`         | In the log: search it, next, previous match, clear the search          |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
 | `a`                         | Approve or reject the deployments the run waits for                    |

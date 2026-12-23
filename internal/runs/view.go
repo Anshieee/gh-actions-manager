@@ -96,6 +96,8 @@ type runsView struct {
 	approval    *approval                     // the prompt that has the keyboard, nil if none
 
 	window        window            // the window over the panes, which has the keyboard, nil if none
+	startedRun    int64             // the run just started by hand, to select when it appears, 0 if none
+	startedStatus string            // what the footer said about it, until the runs have reloaded
 	seen          seenValues        // what completes the windows' text fields
 	workflowNames map[string]string // workflow ID -> its file name, else its name, for the header
 
@@ -306,6 +308,18 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case workflowsMsg:
 		v.workflowsLoaded(msg)
 		return v, nil
+	case dispatchFoundMsg:
+		return v, msg.window.found(msg)
+	case dispatchInputsMsg:
+		msg.window.inputsLoaded(msg)
+		return v, nil
+	case dispatchBranchMsg:
+		if msg.seq != msg.window.branchSeq {
+			return v, nil
+		}
+		return v, msg.window.loadInputs()
+	case dispatchedMsg:
+		return v, v.dispatched(msg)
 	case fileMsg:
 		return v, v.fileLoaded(msg)
 	case loadMsg:
@@ -327,8 +341,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.search, cmd = v.search.Update(msg)
 	case v.approval != nil:
 		v.approval.comment, cmd = v.approval.comment.Update(msg)
-	case v.window != nil && v.window.form() != nil:
-		cmd = v.window.form().update(msg)
+	case v.window != nil:
+		cmd = v.window.update(msg)
 	}
 	return v, cmd
 }
@@ -353,6 +367,7 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 			}
 		}
 	}
+	v.selectStartedRun()
 	v.clampRuns()
 	run, ok := v.selectedRun()
 	if !ok {
@@ -703,6 +718,7 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 	case delta == 0:
 		return nil
 	case p == paneRuns:
+		v.startedRun = 0
 		v.runList.index += delta
 		v.clampRuns()
 		return v.runSelectionChanged()
@@ -724,7 +740,7 @@ func (v *runsView) clickRun(row int) tea.Cmd {
 	if row/2 >= v.innerHeight(paneRuns)/2 || i >= len(v.runs) {
 		return nil
 	}
-	v.runList.index = i
+	v.runList.index, v.startedRun = i, 0
 	v.clampRuns()
 	return v.runSelectionChanged()
 }
@@ -800,9 +816,12 @@ func (v *runsView) handleRunsKey(key string) tea.Cmd {
 		return nil
 	case "/":
 		return v.openFilter()
+	case "d":
+		return v.openDispatch()
 	default:
 		return nil
 	}
+	v.startedRun = 0
 	v.clampRuns()
 	return v.runSelectionChanged()
 }

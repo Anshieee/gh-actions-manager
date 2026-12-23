@@ -339,7 +339,7 @@ func (v *runsView) hints() []string {
 		hints = []string{"? or esc close", "shift+drag selects text (option+drag on macOS)", "↑↓ scroll"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
-		hints = []string{"↑↓ select", "enter jobs", "/ filter", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
 	case v.focus == paneJobs:
 		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
 	case v.focus == paneArtifacts:

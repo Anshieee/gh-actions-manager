@@ -16,6 +16,7 @@ type window interface {
 	notice() string
 	keys() []string // the hints at the bottom
 	handleKey(msg tea.KeyPressMsg) tea.Cmd
+	update(msg tea.Msg) tea.Cmd // any other message for the field with the cursor, such as pasted text
 }
 
 // windowWidth is the width of a window, on a screen wide enough for it.

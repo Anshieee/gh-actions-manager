@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -26,6 +27,8 @@ type formField struct {
 	required    bool   // marked with a *
 	description string // shown under the field
 	loading     bool   // the choices are being loaded
+	spaced      bool   // a blank line comes before
+	initial     string // the value before the user changed it
 
 	input   textinput.Model // of a text
 	choices []choice        // of a list
@@ -59,6 +62,20 @@ func (f *formField) setChoices(choices []choice, value string) {
 			f.index = i
 			return
 		}
+	}
+}
+
+// setValue sets what the user could have chosen or typed; a list keeps its choice if value isn't one of its own.
+func (f *formField) setValue(value string) {
+	switch f.kind {
+	case fieldList:
+		if i := slices.IndexFunc(f.choices, func(c choice) bool { return c.value == value }); i >= 0 {
+			f.index = i
+		}
+	case fieldCheck:
+		f.checked = value == "true"
+	default:
+		f.input.SetValue(value)
 	}
 }
 
@@ -149,6 +166,9 @@ func (f *form) lines(width int) (lines []string, from, to int) {
 	valueWidth := max(1, width-len(indent)-1)
 	for i, field := range f.fields {
 		name := fit(field.label(), nameWidth)
+		if field.spaced {
+			lines = append(lines, "")
+		}
 		if i == f.cursor {
 			from, name = len(lines), styleFocused.Render(name)
 		}
