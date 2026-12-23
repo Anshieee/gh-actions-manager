@@ -60,7 +60,8 @@ func (v *runsView) artifactsLoaded(msg artifactsMsg) {
 	s.list, s.loaded = msg.artifacts, true
 	v.artifacts[msg.runID] = s
 	if shown {
-		v.artifactList.index = max(0, slices.IndexFunc(s.list, func(a github.Artifact) bool { return a.ID == selected.ID }))
+		same := func(a github.Artifact) bool { return a.ID == selected.ID }
+		v.artifactList.index = max(0, slices.IndexFunc(s.list, same))
 		v.resize()
 	}
 }

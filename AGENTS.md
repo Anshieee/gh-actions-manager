@@ -43,8 +43,9 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   so local-only commands never resolve a token. `IsRemoteRepoName` and `FindGitRoot` interpret `--repo`.
 - **`internal/github`**: the `API` interface and its REST implementation on go-gh's client. Without a token it uses
   `anonymousClient`, because go-gh refuses to build a client without one. Missing resources map to `ErrNotFound`.
-  `JobLog` follows GitHub's redirect to a storage host, to which go-gh never sends the token, on `logClient` (a
-  longer timeout); it is `ErrNotFound` while the job runs and once the log has expired.
+  `JobLog` and `DownloadArtifact` follow GitHub's redirect to a storage host, to which go-gh never sends the token, on
+  `logClient` (a longer timeout); a log is `ErrNotFound` while the job runs and once it has expired. `ErrorMessage` and
+  `ErrorStatus` give what GitHub answered, for messages.
 - **`internal/workflows`**: `update-actions`, `list-actions`, `list-workflows` (`NewCmds`).
   - `repo.go`: the `repository` interface with two implementations. `localRepo` reads/writes files under the git root
     found by walking up from `--repo`; `remoteRepo` (`--repo OWNER/REPO`) goes through the API and commits each
@@ -58,6 +59,7 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
 - **`internal/runs`**: `runs` (`NewCmd`; `Run` refuses to start without a terminal).
   - `reponame.go`: `githubRepoName` turns `--repo` into OWNER/REPO; for a local clone, from its git remotes on the
     API's host, preferring as gh does the one `gh repo set-default` chose, then `upstream`, `github`, `origin`.
+    `clones.go`: outside a git repository, `findClones` looks for clones in the sub-folders instead.
   - `joblog.go`: `parseJobLog` splits a job's raw log into its steps: a line that may start a step (`##[group]`,
     post-job cleanup) is matched by its timestamp against the step times. `sanitizeLogText` keeps colours (SGR
     sequences) and drops every other escape sequence and control character.
@@ -65,9 +67,20 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     layout and rendering. Requests run in `tea.Cmd`s and their responses say which run or job they are for: one for
     an old selection is cached, not shown. `debounce` delays the requests a selection needs while moving through a
     list (`seq` drops the stale ones). Completed jobs' logs are cached, as they never change; a running job has no
-    log, so its steps are shown until a refresh finds it completed. Search matches are highlighted in the rendered
-    lines (not with the viewport's highlights), so that jumps also work with wrapped lines. Clicks are hit-tested with
-    `paneAt`, which follows `layout()`.
+    log, so its steps are shown until a refresh finds it completed. Clicks are hit-tested with `paneAt`, which follows
+    `layout()`.
+  - `textpane.go`: a scrolled text and its search, for the log pane's two texts: the log and the workflow file
+    (`workflowfile.go`). Search matches are highlighted in the rendered lines (not with the viewport's highlights), so
+    that jumps also work with wrapped lines.
+  - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
+    (`/`) and `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) are such windows. A response
+    names its window, and is dropped once that has closed.
+  - `approve.go`: the prompt to review a waiting run's deployments. `artifacts.go`, `download.go`: the artifacts pane,
+    and downloads, a chunk per `tea.Cmd`, into a hidden folder that gets its name at the end. `Run` calls
+    `downloads.stop` when the program ends, to remove what is unfinished.
+  - `tabs.go`: `tabsView` holds a `runsView` per repository. It wraps the messages of each view's commands in a `tabMsg`
+    that takes them back to it. A hidden view only handles its runs and downloads: it keeps other messages until it is
+    shown (`deferWhileHidden`), so a new message type that must be handled at once has to be listed there.
 
 `scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out: `runs-gif.sh`
 drives the runs view in tmux and captures its screens, and `main.go` draws them for ImageMagick to join into
@@ -104,7 +117,7 @@ stay named `gh-actions-manager`).
 - A change users can see gets a line under `## Unreleased` in `CHANGELOG.md`, and the README follows it. The README
   quotes `--help` output (the `text` blocks that start with `Usage:`): regenerate them after changing a flag.
 - The runs view lists its keys in three places that change together: the footer's hints and the `?` screen
-  (`renderFooter` and `helpLines` in `internal/runs/render.go`), and the README's keys table.
+  (`hints` in `internal/runs/render.go` and `helpColumns` in `help.go`), and the README's keys table.
 
 ## Design docs
 

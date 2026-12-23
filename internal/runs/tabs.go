@@ -249,7 +249,7 @@ func (t *tabsView) View() tea.View {
 
 // hasKeyboard reports whether keys go to an input, a window or a question, not to the panes.
 func (v *runsView) hasKeyboard() bool {
-	return v.searching || v.approval != nil || v.window != nil || v.help || v.quitAsked
+	return v.searching || v.approval != nil || v.window != nil || v.help || v.quitQuestionShows()
 }
 
 // tabIcon is the icon of the newest run, "" until it is known.
@@ -289,7 +289,8 @@ func (v *runsView) show() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// deferWhileHidden reports whether a hidden view leaves a message for when it is shown, as it may lead to more requests.
+// deferWhileHidden reports whether a hidden view leaves a message for when it is shown, as handling it may lead to more
+// requests.
 func deferWhileHidden(msg tea.Msg) bool {
 	switch msg.(type) {
 	case tea.WindowSizeMsg, runsMsg, refreshTickMsg, downloadProgressMsg, downloadDoneMsg:

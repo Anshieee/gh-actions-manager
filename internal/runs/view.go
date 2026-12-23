@@ -621,8 +621,9 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
-	if v.quitAsked && len(v.downloads.active) > 0 {
-		v.quitAsked = false
+	asked := v.quitQuestionShows()
+	v.quitAsked = false
+	if asked {
 		if key == "q" {
 			return tea.Quit
 		}

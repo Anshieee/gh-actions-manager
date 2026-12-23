@@ -317,7 +317,7 @@ func (v *runsView) renderFooter() string {
 	if v.approval != nil {
 		return v.renderApproval()
 	}
-	if v.quitAsked && len(v.downloads.active) > 0 {
+	if v.quitQuestionShows() {
 		return fit(" "+v.quitQuestion(), v.width)
 	}
 	if v.status != "" {
@@ -333,21 +333,26 @@ func (v *runsView) renderFooter() string {
 // the window are left out, the last first, but never the way to the full list and out.
 func (v *runsView) hints() []string {
 	last := []string{"? keys", "q quit"}
+	panes := "tab 1-3 pane"
+	if v.artifactsFit() {
+		panes = "tab 1-4 pane"
+	}
 	var hints []string
 	switch {
 	case v.help:
 		hints = []string{"↑↓ scroll", "? close", "shift+drag selects text (option+drag on macOS)"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
-		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", panes, "v file", "r refresh", "z zoom"}
 	case v.focus == paneJobs:
-		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "→ steps", "enter log", panes, "v file", "r refresh", "z zoom"}
 	case v.focus == paneArtifacts:
-		hints = []string{"↑↓ select", "enter download", "tab 1-4 pane", "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter download", panes, "v file", "r refresh", "z zoom"}
 	case v.fileShown:
-		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", "tab 1-3 pane", "w wrap", "z zoom"}
+		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", panes, "w wrap", "z zoom"}
 	default:
-		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", "tab 1-3 pane", "v file", "t time", "w wrap", "z zoom"}
+		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", panes, "v file", "t time", "w wrap",
+			"z zoom"}
 	}
 	if run, ok := v.selectedRun(); ok && run.Status == "waiting" && !v.help && v.focus != paneLog {
 		hints = slices.Insert(hints, 2, "a approve")

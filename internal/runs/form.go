@@ -174,7 +174,8 @@ func (f *form) lines(width int) (lines []string, from, to int) {
 		}
 		lines = append(lines, "  "+name+"  "+field.render(valueWidth, i == f.cursor))
 		if field.description != "" {
-			lines = append(lines, indent+styleFaint.Render(ansi.Truncate(firstLine(field.description), valueWidth, "…")))
+			description := ansi.Truncate(firstLine(field.description), valueWidth, "…")
+			lines = append(lines, indent+styleFaint.Render(description))
 		}
 		if i == f.cursor {
 			to = len(lines)

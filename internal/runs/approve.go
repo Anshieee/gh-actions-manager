@@ -172,7 +172,8 @@ func (v *runsView) reviewed(msg reviewedMsg) tea.Cmd {
 		verb := map[string]string{github.StateApproved: "approve", github.StateRejected: "reject"}[msg.state]
 		v.status = fmt.Sprintf("Can't %s %s: %s", verb, msg.environments, github.ErrorMessage(msg.err))
 		if s := github.ErrorStatus(msg.err); s == http.StatusForbidden || s == http.StatusNotFound {
-			v.status += " (you must be a required reviewer, and the token needs access: the repo scope for a classic token)"
+			v.status += " (you must be a required reviewer, and the token needs access: the repo scope for a " +
+				"classic token)"
 		}
 		return nil
 	}

@@ -351,3 +351,17 @@ func TestWithoutTabs(t *testing.T) {
 		t.Error("< and > should do nothing without tabs")
 	}
 }
+
+func TestTabsSwitchAfterTheQuitQuestion(t *testing.T) {
+	fake := newArtifactsAPI(t)
+	fake.Runs["o/a"], fake.Runs["o/b"] = testRuns(), testRuns()
+	tt := newTestTabs(t, fake, runsViewOptions{downloadDir: t.TempDir(), hasToken: true}, 140, 40, "o/a", "o/b")
+	tt.press("4")
+	_, download := tt.Update(keyMsg("enter"))
+	tt.press("q")
+	tt.run(download) // it ends while the question shows
+	tt.press(">")
+	if tt.shown != 1 || tt.quit {
+		t.Errorf("after the download: tab %d, quit %v", tt.shown, tt.quit)
+	}
+}

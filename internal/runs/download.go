@@ -307,6 +307,9 @@ func (v *runsView) askToQuit() tea.Cmd {
 	return nil
 }
 
+// quitQuestionShows reports whether q asked its question, and the downloads it is about still run.
+func (v *runsView) quitQuestionShows() bool { return v.quitAsked && len(v.downloads.active) > 0 }
+
 func (v *runsView) quitQuestion() string {
 	var names []string
 	for _, d := range v.downloads.active {
