@@ -90,7 +90,10 @@ gh actions-manager update-actions -m --update
 	pypa/gh-action-pypi-publish        release/v1
 ```
 
-Actions pinned to a commit SHA are flagged when the commit of the latest release is newer than the pinned one.
+Actions pinned to a commit SHA are flagged when the commit of the latest release is newer than the pinned one. They stay
+pinned when updated: `actions/checkout@<old SHA> # v5.0.0` becomes `actions/checkout@<new SHA> # v7.0.1`.
+
+Reusable workflows that a job calls (`uses: OWNER/REPO/.github/workflows/build.yml@v1`) are checked like actions.
 
 ## Authentication
 
@@ -228,7 +231,7 @@ gh actions-manager --repo OWNER/REPO list-workflows
 
 ### `list-actions`
 
-Lists every action referenced in a workflow file, given by its path or its file name in `.github/workflows`.
+Lists every action and reusable workflow referenced in a workflow file, given by its path or its file name in `.github/workflows`.
 
 ```shell
 gh actions-manager list-actions test.yml

@@ -19,6 +19,8 @@ type actionVersion struct {
 	Name    string
 	Current string
 	Latest  string
+	// LatestSHA is the commit of Latest when Current is a commit SHA: the reference stays pinned.
+	LatestSHA string
 }
 
 // updater finds the latest release of actions. It is safe for concurrent use, and every release and commit is
@@ -85,7 +87,7 @@ func (u *updater) latestVersion(uses string) (string, error) {
 		if err != nil || !newer {
 			return "", err
 		}
-		return fixVersion(rel.Tag, u.majorOnly), nil
+		return rel.Tag, nil // even with majorOnly: it names the commit the action will be pinned to
 	}
 	cmp, err := compareVersions(rel.Tag, current, u.majorOnly)
 	if err != nil {
@@ -96,6 +98,25 @@ func (u *updater) latestVersion(uses string) (string, error) {
 		return fixVersion(rel.Tag, u.majorOnly), nil
 	}
 	return "", nil
+}
+
+// version returns what a `uses` value references, given its latest version from latestVersions.
+func (u *updater) version(uses, latest string) (actionVersion, error) {
+	name, current, _ := strings.Cut(uses, "@")
+	v := actionVersion{Name: name, Current: current, Latest: latest}
+	repo, ok := ownerRepo(name)
+	if latest == "" || !ok || !isSHA(current) {
+		return v, nil
+	}
+	c, err := u.commit(repo, latest) // known since latestVersions compared it
+	if err != nil {
+		return v, err
+	}
+	if c == nil {
+		return v, fmt.Errorf("%s: no commit found for release %s", name, latest)
+	}
+	v.LatestSHA = c.SHA
+	return v, nil
 }
 
 func (u *updater) latestRelease(repo string) (*github.Release, error) {

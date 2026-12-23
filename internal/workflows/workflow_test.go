@@ -42,7 +42,8 @@ func TestParseWorkflowKeepsFileOrderWithoutDuplicates(t *testing.T) {
 	if name != "" {
 		t.Errorf("name = %q, want empty", name)
 	}
-	want := []string{"actions/checkout@v4", "./.github/actions/local", "docker://alpine:3.20", "actions/setup-go@v5"}
+	want := []string{"actions/checkout@v4", "./.github/actions/local", "docker://alpine:3.20",
+		"owner/repo/.github/workflows/reusable.yml@v1", "actions/setup-go@v5"}
 	if !slices.Equal(uses, want) {
 		t.Errorf("uses = %v, want %v", uses, want)
 	}
@@ -124,9 +125,23 @@ func TestApplyUpdatesOnlyReplacesWholeReferences(t *testing.T) {
 }
 
 func TestApplyUpdatesSHAPin(t *testing.T) {
-	content := "      - uses: actions/checkout@" + shaA + " # v4.1.0\n"
-	got := applyUpdates(content, []actionVersion{{Name: "actions/checkout", Current: shaA, Latest: "v5"}})
-	if want := "      - uses: actions/checkout@v5 # v4.1.0\n"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+	update := actionVersion{Name: "actions/checkout", Current: shaA, Latest: "v5.0.0", LatestSHA: shaR}
+	for _, tt := range []struct{ name, line, want string }{
+		{"version comment", "- uses: actions/checkout@OLD # v4.1.0", "- uses: actions/checkout@NEW # v5.0.0"},
+		{"without v", "- uses: actions/checkout@OLD  #4.1.0, see docs", "- uses: actions/checkout@NEW  #v5.0.0, see docs"},
+		{"tag comment", "- uses: actions/checkout@OLD # tag=v4", "- uses: actions/checkout@NEW # tag=v5.0.0"},
+		{"no comment", "- uses: actions/checkout@OLD", "- uses: actions/checkout@NEW # v5.0.0"},
+		{"quoted", `- uses: "actions/checkout@OLD"`, `- uses: "actions/checkout@NEW" # v5.0.0`},
+		{"Windows line ending", "- uses: actions/checkout@OLD\r", "- uses: actions/checkout@NEW # v5.0.0\r"},
+		{"other comment", "- uses: actions/checkout@OLD # 2nd try", "- uses: actions/checkout@NEW # 2nd try"},
+		{"in braces", "- {uses: actions/checkout@OLD, with: {a: 1}}", "- {uses: actions/checkout@NEW, with: {a: 1}}"},
+		{"another action", "- uses: my/actions/checkout@OLD", "- uses: my/actions/checkout@OLD"},
+		{"longer ref", "- uses: actions/checkout@OLD0", "- uses: actions/checkout@OLD0"},
+	} {
+		content := strings.ReplaceAll("steps:\n  "+tt.line+"\n  - run: make\n", "OLD", shaA)
+		want := strings.NewReplacer("OLD", shaA, "NEW", shaR).Replace("steps:\n  " + tt.want + "\n  - run: make\n")
+		if got := applyUpdates(content, []actionVersion{update}); got != want {
+			t.Errorf("%s: got\n%q, want\n%q", tt.name, got, want)
+		}
 	}
 }

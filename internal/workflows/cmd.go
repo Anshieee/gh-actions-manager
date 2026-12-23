@@ -106,7 +106,7 @@ func runListWorkflows(a *cmdutil.App) error {
 		return err
 	}
 	for _, wf := range workflows {
-		fmt.Fprintf(a.Stdout, "%s - %s\n", wf.Path, wf.Name)
+		fmt.Fprintf(a.Stdout, "%s - %s\n", cmdutil.Printable(wf.Path), cmdutil.Printable(wf.Name))
 	}
 	return nil
 }
@@ -130,7 +130,7 @@ func runListActions(a *cmdutil.App, arg string) error {
 		return fmt.Errorf("%s is not a valid workflow: %w", p, err)
 	}
 	for _, u := range uses {
-		fmt.Fprintln(a.Stdout, u)
+		fmt.Fprintln(a.Stdout, cmdutil.Printable(u))
 	}
 	return nil
 }
@@ -171,7 +171,8 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	if err != nil {
 		return err
 	}
-	latest, err := newUpdater(gh, a.MajorOnly, a.Log).latestVersions(refs)
+	updater := newUpdater(gh, a.MajorOnly, a.Log)
+	latest, err := updater.latestVersions(refs)
 	if err != nil {
 		return err
 	}
@@ -182,8 +183,11 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 			if !isVersionedAction(u) {
 				continue
 			}
-			name, current, _ := strings.Cut(u, "@")
-			versions[wf.Path] = append(versions[wf.Path], actionVersion{Name: name, Current: current, Latest: latest[u]})
+			v, err := updater.version(u, latest[u])
+			if err != nil {
+				return err
+			}
+			versions[wf.Path] = append(versions[wf.Path], v)
 		}
 	}
 	printVersions(a, workflows, versions)
@@ -223,10 +227,11 @@ func printVersions(a *cmdutil.App, workflows []workflow, versions map[string][]a
 		}
 	}
 	for _, wf := range workflows {
-		fmt.Fprintln(a.Stdout, a.Color.Style(wf.Path+" (", cmdutil.BrightBlue)+a.Color.Style(wf.Name, cmdutil.BrightCyan)+
+		path, name := cmdutil.Printable(wf.Path), cmdutil.Printable(wf.Name)
+		fmt.Fprintln(a.Stdout, a.Color.Style(path+" (", cmdutil.BrightBlue)+a.Color.Style(name, cmdutil.BrightCyan)+
 			a.Color.Style("):", cmdutil.BrightBlue))
 		for _, v := range versions[wf.Path] {
-			line := fmt.Sprintf("\t%-*s %*s", nameWidth+5, v.Name, versionWidth+2, v.Current)
+			line := cmdutil.Printable(fmt.Sprintf("%-*s %*s", nameWidth+5, v.Name, versionWidth+2, v.Current))
 			if v.Latest != "" {
 				color := cmdutil.Cyan
 				if major(v.Latest) != major(v.Current) {
@@ -234,7 +239,7 @@ func printVersions(a *cmdutil.App, workflows []workflow, versions map[string][]a
 				}
 				line += " ==> " + a.Color.Style(v.Latest, color)
 			}
-			fmt.Fprintln(a.Stdout, line)
+			fmt.Fprintln(a.Stdout, "\t"+line)
 		}
 	}
 }

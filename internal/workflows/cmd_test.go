@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -125,6 +126,53 @@ func TestUpdateActionsUpdatesLocalFiles(t *testing.T) {
 				t.Errorf("stdout = %q", res.stdout)
 			}
 		})
+	}
+}
+
+func TestUpdateActionsKeepsSHAPins(t *testing.T) {
+	for _, args := range [][]string{{"update-actions", "-u"}, {"-m", "update-actions", "-u"}} {
+		root := newLocalRepo(t)
+		content := "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@%s # %s\n"
+		writeFile(t, ciPath(root), fmt.Sprintf(content, shaA, "v2.1.0"))
+		res := runCmd(t, shaPinnedAPI("v3.0.0", 1, map[string]int{shaA: 30}), "token",
+			append([]string{"--repo", root}, args...)...)
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		if !strings.Contains(res.stdout, shaA+" ==> v3.0.0") {
+			t.Errorf("%v: stdout = %q", args, res.stdout)
+		}
+		if got, want := readFile(t, ciPath(root)), fmt.Sprintf(content, shaR, "v3.0.0"); got != want {
+			t.Errorf("%v: workflow =\n%s\nwant:\n%s", args, got, want)
+		}
+	}
+}
+
+func TestUpdateActionsReusableWorkflow(t *testing.T) {
+	root := newLocalRepo(t)
+	writeFile(t, ciPath(root), "jobs:\n  a:\n    uses: actions/checkout/.github/workflows/b.yml@v3\n")
+	res := runCmd(t, releasesAPI("v4.0.0", "v4.0.0"), "token", "--repo", root, "update-actions", "-u")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if got := readFile(t, ciPath(root)); !strings.Contains(got, "actions/checkout/.github/workflows/b.yml@v4.0.0\n") {
+		t.Errorf("workflow =\n%s", got)
+	}
+}
+
+func TestOutputDropsEscapeSequences(t *testing.T) {
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml",
+		"name: \"C\\e]0;title\\aI\\e[2J\\r\"\njobs: {a: {steps: [{uses: \"x/\\e[2Jy@v1\"}]}}\n")
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"list-workflows"}, {"list-actions", "ci.yml"}, {"update-actions"}} {
+		res := runCmd(t, api, "token", append([]string{"--repo", "owner/repo"}, args...)...)
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		if strings.ContainsAny(res.stdout+res.stderr, "\x1b\a\r") {
+			t.Errorf("%v: stdout = %q, stderr = %q", args, res.stdout, res.stderr)
+		}
 	}
 }
 

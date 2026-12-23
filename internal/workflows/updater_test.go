@@ -265,7 +265,8 @@ func TestLatestVersionUnknownSHA(t *testing.T) {
 
 func TestLatestVersionSHAPinnedMajorOnly(t *testing.T) {
 	api := shaPinnedAPI("v7.0.1", 0, map[string]int{shaA: 30})
-	assertLatest(t, testUpdater(api, true), "actions/checkout@"+shaA, "v7")
+	// The version goes in the comment next to the new SHA, so it is the exact one.
+	assertLatest(t, testUpdater(api, true), "actions/checkout@"+shaA, "v7.0.1")
 }
 
 func TestLatestVersionsConcurrent(t *testing.T) {
