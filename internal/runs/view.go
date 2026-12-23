@@ -13,13 +13,14 @@ import (
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
-// pane is one of the three panes of the runs view.
+// pane is one of the panes of the runs view.
 type pane int
 
 const (
 	paneRuns pane = iota
 	paneJobs
 	paneLog
+	paneArtifacts // hidden unless the selected run has artifacts
 )
 
 // runsView is the interactive view of a repository's workflow runs: the runs, the jobs of the selected run, and the
@@ -83,6 +84,13 @@ type runsView struct {
 	fileKey   fileKey
 	fileAt    fileSelection
 	files     map[fileKey]*workflowFile
+
+	artifacts    map[int64]artifactsSnapshot // run ID -> its artifacts
+	artifactList listCursor
+	downloads    *downloads
+	downloadDir  string
+	hasToken     bool
+	quitAsked    bool // q was pressed while artifacts were being downloaded
 
 	deployments map[int64]deploymentsSnapshot // run ID -> what it waits for
 	approval    *approval                     // the prompt that has the keyboard, nil if none
@@ -153,6 +161,9 @@ type runsViewOptions struct {
 	limit    int
 	interval time.Duration
 	debounce time.Duration
+	// downloadDir is the folder the artifacts are downloaded into.
+	downloadDir string
+	hasToken    bool // requests carry a token, which some need even for a public repository
 }
 
 func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
@@ -173,6 +184,11 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		textPane:  newTextPane(),
 		file:      newTextPane(),
 		files:     map[fileKey]*workflowFile{},
+
+		artifacts:   map[int64]artifactsSnapshot{},
+		downloads:   newDownloads(),
+		downloadDir: opts.downloadDir,
+		hasToken:    opts.hasToken,
 
 		deployments:   map[int64]deploymentsSnapshot{},
 		workflowNames: map[string]string{},
@@ -221,14 +237,14 @@ func (v *runsView) loadRuns() tea.Cmd {
 	}
 }
 
-// loadJobs loads the jobs of a run, and what else shows with them: the deployments it waits for.
+// loadJobs loads the jobs of a run, and what else shows with them: its artifacts and the deployments it waits for.
 func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
 	v.jobsLoading = true
 	api, repo := v.api, v.repo
 	return tea.Batch(func() tea.Msg {
 		jobs, err := api.ListJobs(repo, run.ID)
 		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, jobs: jobs, err: err}
-	}, v.loadDeployments(run))
+	}, v.loadArtifacts(run), v.loadDeployments(run))
 }
 
 func (v *runsView) loadLog(j github.Job) tea.Cmd {
@@ -272,6 +288,15 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, v.jobsLoaded_(msg)
 	case logMsg:
 		v.logLoaded(msg)
+		return v, nil
+	case artifactsMsg:
+		v.artifactsLoaded(msg)
+		return v, nil
+	case downloadProgressMsg:
+		msg.d.received = msg.received
+		return v, func() tea.Msg { return msg.d.next(msg.received) }
+	case downloadDoneMsg:
+		v.downloadDone(msg)
 		return v, nil
 	case deploymentsMsg:
 		v.deploymentsLoaded(msg)
@@ -338,8 +363,11 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 		return v.runSelectionChanged()
 	}
 	// The selected run is the same: reload its jobs if they may have changed.
-	if v.jobsLoading || (run.Status == "completed" && v.jobsLoaded && run.UpdatedAt.Equal(v.jobsUpdated)) {
+	switch {
+	case v.jobsLoading:
 		return nil
+	case run.Status == "completed" && v.jobsLoaded && run.UpdatedAt.Equal(v.jobsUpdated):
+		return v.loadMissingArtifacts(run)
 	}
 	return v.loadJobs(run)
 }
@@ -400,12 +428,13 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 	snapshot, cached := v.jobsCache[run.ID]
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsUpdated, v.jobsErr = run.ID, snapshot.jobs, cached, snapshot.updated, nil
 	v.jobsLoading = false
-	v.jobList = listCursor{}
+	v.jobList, v.artifactList = listCursor{}, listCursor{}
+	v.resize() // the artifacts pane comes and goes with the run
 	v.buildRows()
 	v.selectDefaultJob()
 	cmd := v.jobSelectionChanged()
 	if cached && run.Status == "completed" && snapshot.updated.Equal(run.UpdatedAt) {
-		return cmd
+		return tea.Batch(cmd, v.later(paneRuns, func() tea.Cmd { return v.loadMissingArtifacts(run) }))
 	}
 	v.jobsLoading = true
 	return tea.Batch(cmd, v.later(paneRuns, func() tea.Cmd { return v.loadJobs(run) }))
@@ -415,6 +444,7 @@ func (v *runsView) clearJobs() {
 	v.seq[paneRuns]++
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsLoading, v.jobsErr = 0, nil, false, false, nil
 	v.rows, v.jobList = nil, listCursor{}
+	v.resize()
 	v.jobSelectionChanged()
 }
 
@@ -545,8 +575,18 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.window != nil {
 		return v.window.handleKey(msg)
 	}
-	if key == "ctrl+c" || key == "q" {
+	if key == "ctrl+c" {
 		return tea.Quit
+	}
+	if v.quitAsked && len(v.downloads.active) > 0 {
+		v.quitAsked = false
+		if key == "q" {
+			return tea.Quit
+		}
+		return nil
+	}
+	if key == "q" {
+		return v.askToQuit()
 	}
 	if v.help {
 		v.handleHelpKey(key)
@@ -559,11 +599,14 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "1", "2", "3":
 		v.setFocus(pane(key[0] - '1'))
 		return nil
+	case "4":
+		v.focusArtifacts()
+		return nil
 	case "tab":
-		v.setFocus((v.focus + 1) % 3)
+		v.focusNext(1)
 		return nil
 	case "shift+tab":
-		v.setFocus((v.focus + 2) % 3)
+		v.focusNext(-1)
 		return nil
 	case "z":
 		v.zoomed = !v.zoomed
@@ -591,6 +634,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.handleRunsKey(key)
 	case paneJobs:
 		return v.handleJobsKey(key)
+	case paneArtifacts:
+		return v.handleArtifactsKey(key)
 	default:
 		return v.handleLogKey(key)
 	}
@@ -602,7 +647,7 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	if m.Button != tea.MouseLeft {
 		return nil
 	}
-	v.status = ""
+	v.status, v.quitAsked = "", false
 	switch {
 	case v.searching || v.approval != nil || v.window != nil:
 		return nil
@@ -623,6 +668,8 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 		return v.clickRun(row)
 	case paneJobs:
 		return v.clickJob(col, row)
+	case paneArtifacts:
+		v.clickArtifact(row)
 	}
 	return nil
 }
@@ -659,6 +706,10 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 		v.runList.index += delta
 		v.clampRuns()
 		return v.runSelectionChanged()
+	case p == paneArtifacts:
+		v.artifactList.index += delta
+		v.clampArtifacts()
+		return nil
 	default:
 		v.moveJobCursor(delta)
 		cmd := v.jobSelectionChanged()
@@ -701,6 +752,15 @@ func (v *runsView) clickJob(col, row int) tea.Cmd {
 func (v *runsView) setFocus(p pane) {
 	v.focus = p
 	v.resize()
+}
+
+// focusNext focuses the next (delta 1) or previous (-1) pane, in the order of their numbers.
+func (v *runsView) focusNext(delta int) {
+	panes := []pane{paneRuns, paneJobs, paneLog}
+	if v.artifactsFit() {
+		panes = append(panes, paneArtifacts)
+	}
+	v.setFocus(panes[(int(v.focus)+delta+len(panes))%len(panes)])
 }
 
 // refresh reloads the runs, the selected run's jobs, and the log or the workflow file shown if it failed to load.
@@ -974,6 +1034,9 @@ func clampOffset(offset, index, visible, n int) int {
 
 // resize fits the panes to the window.
 func (v *runsView) resize() {
+	if v.focus == paneArtifacts && !v.artifactsFit() {
+		v.focus = paneJobs
+	}
 	l := v.layout()
 	for _, p := range []*textPane{&v.textPane, &v.file} {
 		p.viewport.SetWidth(max(0, l.log.w-2))
@@ -982,6 +1045,7 @@ func (v *runsView) resize() {
 	setInputWidth(&v.search, max(10, v.width-4))
 	v.clampRuns()
 	v.clampJobs()
+	v.clampArtifacts()
 }
 
 // logErrorText explains why a job's log couldn't be loaded.

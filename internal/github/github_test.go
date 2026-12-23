@@ -417,3 +417,40 @@ func TestRESTListWorkflows(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestRESTArtifacts(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/actions/runs/42/artifacts":
+			artifacts := []map[string]any{{"id": 1, "name": "app", "size_in_bytes": 123, "expires_at": "2026-12-19T10:00:00Z"}}
+			if r.URL.Query().Get("page") == "2" {
+				artifacts = []map[string]any{{"id": 2, "name": "old", "expired": true, "expires_at": nil}}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"total_count": 2, "artifacts": artifacts})
+		case "/repos/owner/repo/actions/artifacts/1/zip":
+			http.Redirect(w, r, "https://artifacts.blob.example.com/app.zip?sig=abc", http.StatusFound)
+		case "/app.zip":
+			if auth := r.Header.Get("Authorization"); auth != "" {
+				t.Errorf("the token was sent to the storage host: %q", auth)
+			}
+			_, _ = io.WriteString(w, "zipped")
+		default:
+			writeJSON(w, http.StatusGone, map[string]string{"message": "Artifact has expired"})
+		}
+	})
+	got, err := a.ListArtifacts("owner/repo", 42)
+	if err != nil || len(got) != 2 || got[0].Size != 123 || !got[0].ExpiresAt.Equal(at("10:00:00")) || !got[1].Expired {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	body, err := a.DownloadArtifact("owner/repo", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	if content, err := io.ReadAll(body); err != nil || string(content) != "zipped" {
+		t.Errorf("content %q, %v", content, err)
+	}
+	if _, err := a.DownloadArtifact("owner/repo", 2); ErrorStatus(err) != http.StatusGone {
+		t.Errorf("expired: %v", err)
+	}
+}

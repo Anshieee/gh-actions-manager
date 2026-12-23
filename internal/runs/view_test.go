@@ -114,6 +114,9 @@ func keyMsg(key string) tea.KeyPressMsg {
 	if code, ok := codes[key]; ok {
 		return tea.KeyPressMsg{Code: code}
 	}
+	if key == "shift+tab" {
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	}
 	if letter, ok := strings.CutPrefix(key, "ctrl+"); ok {
 		return tea.KeyPressMsg{Code: rune(letter[0]), Mod: tea.ModCtrl}
 	}

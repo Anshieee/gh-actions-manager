@@ -17,7 +17,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 	return [2][]helpSection{{
 		{"Everywhere", [][2]string{
 			{"tab, shift+tab", "next, previous pane"},
-			{"1 2 3", "go to the runs, the jobs, the log"},
+			{"1 2 3 4", "go to the runs, the jobs, the log, the artifacts"},
 			{"v", "view the run's workflow file, or the log again"},
 			{"a", "approve or reject the deployments the run waits for"},
 			{"z", "zoom the pane in and out"},
@@ -41,8 +41,11 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"t", "show the time of each line"},
 			{"w", "wrap long lines"},
 		}},
+		{"Artifacts", [][2]string{
+			{"enter", "download and unzip into ./NAME"},
+		}},
 		{"Mouse", [][2]string{
-			{"click", "focus a pane, select a run, job or step"},
+			{"click", "focus a pane, select what is under it"},
 			{"click ▸ ▾", "show, hide a job's steps"},
 			{"wheel", "select, scroll the log (shift: sideways)"},
 			{"shift+drag", "select text (option+drag in iTerm2, Terminal)"},

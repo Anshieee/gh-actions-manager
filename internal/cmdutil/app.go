@@ -40,10 +40,11 @@ type App struct {
 	ResolveToken func(flagToken string) (token, host string)
 	NewAPI       func(token, host string) (github.API, error)
 
-	apiOnce sync.Once
-	api     github.API
-	apiErr  error
-	apiHost string // the GitHub host api is for
+	apiOnce  sync.Once
+	api      github.API
+	apiErr   error
+	apiHost  string // the GitHub host api is for
+	hasToken bool   // api sends a token
 }
 
 // New returns an App that writes to stdout and stderr, in colour where color and errColor say so.
@@ -76,7 +77,7 @@ func (a *App) GitHub() (github.API, error) {
 		if token == "" {
 			fmt.Fprintln(a.Stderr, a.ErrColor.Style(tokenNotProvidedMsg, Yellow))
 		}
-		a.apiHost = host
+		a.apiHost, a.hasToken = host, token != ""
 		a.api, a.apiErr = a.NewAPI(token, host)
 	})
 	return a.api, a.apiErr
@@ -84,6 +85,9 @@ func (a *App) GitHub() (github.API, error) {
 
 // APIHost returns the GitHub host the API client is for, once GitHub has been called.
 func (a *App) APIHost() string { return a.apiHost }
+
+// HasToken reports whether the API client sends a token, once GitHub has been called.
+func (a *App) HasToken() bool { return a.hasToken }
 
 // AddGlobalFlags adds the flags every command takes to cmd, the root: --verbose, --repo, --github-token and
 // --major-only. It also sets cmd.PersistentPreRun, which applies --verbose to the logger: a hook set on cmd later

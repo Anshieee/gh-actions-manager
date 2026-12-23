@@ -94,7 +94,11 @@ func Run(a *cmdutil.App, opts Options) error {
 		limit:    opts.limit,
 		interval: opts.interval,
 		debounce: 150 * time.Millisecond,
+
+		downloadDir: ".",
+		hasToken:    a.HasToken(),
 	})
+	defer view.downloads.stop()
 	_, err = tea.NewProgram(view).Run()
 	return err
 }

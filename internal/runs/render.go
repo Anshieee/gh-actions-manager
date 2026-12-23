@@ -121,48 +121,77 @@ func timeAgo(t, now time.Time) string {
 type rect struct{ w, h int }
 
 type layout struct {
-	runs, jobs, log rect
-	side            bool // the log is beside the runs and jobs, not under them
+	runs, jobs, artifacts, log rect
+	side                       bool // the log is beside the runs and jobs, not under them
 }
 
 const (
 	sideBySideMinWidth = 110
 	minPaneHeight      = 3
+	maxArtifactRows    = 6
+	// spareHeight is the height a pane keeps when it gives room to the artifacts: 3 rows and its border.
+	spareHeight = 5
 )
 
 // layout splits the window between the panes: the runs over the jobs, with the log beside them on a wide window
 // and under them on a narrow one. A zoomed pane, or the focused one on a window too short for three, takes it all.
 func (v *runsView) layout() layout {
-	bodyH := max(0, v.height-2) // the header and footer lines
-	full := rect{v.width, bodyH}
-	if v.zoomed || bodyH < 3*minPaneHeight {
+	if v.onePane() {
+		full := rect{v.width, v.bodyHeight()}
 		var l layout
 		switch v.focus {
 		case paneRuns:
 			l.runs = full
 		case paneJobs:
 			l.jobs = full
+		case paneArtifacts:
+			l.artifacts = full
 		default:
 			l.log = full
 		}
 		return l
 	}
+	return v.split()
+}
+
+func (v *runsView) bodyHeight() int { return max(0, v.height-2) } // without the header and footer lines
+
+// onePane reports whether only the focused pane shows.
+func (v *runsView) onePane() bool { return v.zoomed || v.bodyHeight() < 3*minPaneHeight }
+
+// split is the layout when every pane shows. The artifacts, if the run has any, take what their rows need under the
+// jobs: from the jobs, or from the log when it is under them.
+func (v *runsView) split() layout {
+	bodyH := v.bodyHeight()
+	artifactsH := func(giver int) int {
+		n := len(v.shownArtifacts())
+		h := min(n, maxArtifactRows) + 2
+		if h = min(h, giver-spareHeight); n == 0 || h < minPaneHeight {
+			return 0
+		}
+		return h
+	}
 	if v.width >= sideBySideMinWidth {
 		left := min(max(v.width*2/5, 44), 72)
 		runsH := bodyH * 11 / 20
+		h := artifactsH(bodyH - runsH)
 		return layout{
-			runs: rect{left, runsH},
-			jobs: rect{left, bodyH - runsH},
-			log:  rect{v.width - left, bodyH},
-			side: true,
+			runs:      rect{left, runsH},
+			jobs:      rect{left, bodyH - runsH - h},
+			artifacts: rect{left, h},
+			log:       rect{v.width - left, bodyH},
+			side:      true,
 		}
 	}
 	runsH := max(minPaneHeight, bodyH*3/10)
 	jobsH := max(minPaneHeight, bodyH/4)
+	logH := bodyH - runsH - jobsH
+	h := artifactsH(logH)
 	return layout{
-		runs: rect{v.width, runsH},
-		jobs: rect{v.width, jobsH},
-		log:  rect{v.width, bodyH - runsH - jobsH},
+		runs:      rect{v.width, runsH},
+		jobs:      rect{v.width, jobsH},
+		artifacts: rect{v.width, h},
+		log:       rect{v.width, logH - h},
 	}
 }
 
@@ -175,7 +204,7 @@ func (v *runsView) innerHeight(p pane) int {
 // innerSize returns the number of cells inside a pane's borders, across and down.
 func (v *runsView) innerSize(p pane) (w, h int) {
 	l := v.layout()
-	r := [...]rect{l.runs, l.jobs, l.log}[p]
+	r := [...]rect{l.runs, l.jobs, l.log, l.artifacts}[p]
 	return max(0, r.w-2), max(0, r.h-2)
 }
 
@@ -189,9 +218,10 @@ func (v *runsView) paneAt(x, y int) (p pane, col, row int, ok bool) {
 		x, y int // the top-left corner
 	}
 	// The body starts under the header line.
-	panes := []placed{{paneRuns, l.runs, 0, 1}, {paneJobs, l.jobs, 0, 1 + l.runs.h}, {paneLog, l.log, l.runs.w, 1}}
+	panes := []placed{{paneRuns, l.runs, 0, 1}, {paneJobs, l.jobs, 0, 1 + l.runs.h}, {paneLog, l.log, l.runs.w, 1},
+		{paneArtifacts, l.artifacts, 0, 1 + l.runs.h + l.jobs.h}}
 	if !l.side {
-		panes[2] = placed{paneLog, l.log, 0, 1 + l.runs.h + l.jobs.h}
+		panes[2] = placed{paneLog, l.log, 0, 1 + l.runs.h + l.jobs.h + l.artifacts.h}
 	}
 	for _, pl := range panes {
 		if x >= pl.x && x < pl.x+pl.r.w && y >= pl.y && y < pl.y+pl.r.h {
@@ -222,27 +252,25 @@ func (v *runsView) render() string {
 		body = box("Keys", v.visibleHelp(), v.width, v.height-2, true)
 	} else {
 		l := v.layout()
-		var runs, jobs, log string
+		var runs, jobs, artifacts, log string
 		if l.runs.h > 0 {
 			runs = box(v.runsTitle(), v.runLines(l.runs), l.runs.w, l.runs.h, v.focus == paneRuns)
 		}
 		if l.jobs.h > 0 {
 			jobs = box(v.jobsTitle(), v.jobLines(l.jobs), l.jobs.w, l.jobs.h, v.focus == paneJobs)
 		}
+		if l.artifacts.h > 0 {
+			title := fmt.Sprintf("[4] Artifacts · %d", len(v.shownArtifacts()))
+			artifacts = box(title, v.artifactLines(l.artifacts), l.artifacts.w, l.artifacts.h, v.focus == paneArtifacts)
+		}
 		if l.log.h > 0 {
 			log = box(v.logTitle(), strings.Split(v.text().viewport.View(), "\n"), l.log.w, l.log.h, v.focus == paneLog)
 		}
-		switch {
-		case l.side:
-			body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.JoinVertical(lipgloss.Left, runs, jobs), log)
-		default:
-			var parts []string
-			for _, p := range []string{runs, jobs, log} {
-				if p != "" {
-					parts = append(parts, p)
-				}
-			}
-			body = lipgloss.JoinVertical(lipgloss.Left, parts...)
+		if l.side {
+			left := lipgloss.JoinVertical(lipgloss.Left, nonEmpty([]string{runs, jobs, artifacts})...)
+			body = lipgloss.JoinHorizontal(lipgloss.Top, left, log)
+		} else {
+			body = lipgloss.JoinVertical(lipgloss.Left, nonEmpty([]string{runs, jobs, artifacts, log})...)
 		}
 		if v.window != nil {
 			body = drawWindow(v.window, body, v.width, v.height-2)
@@ -289,6 +317,9 @@ func (v *runsView) renderFooter() string {
 	if v.approval != nil {
 		return v.renderApproval()
 	}
+	if v.quitAsked && len(v.downloads.active) > 0 {
+		return fit(" "+v.quitQuestion(), v.width)
+	}
 	if v.status != "" {
 		return fit(" "+v.status, v.width)
 	}
@@ -311,6 +342,8 @@ func (v *runsView) hints() []string {
 		hints = []string{"↑↓ select", "enter jobs", "/ filter", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
 	case v.focus == paneJobs:
 		hints = []string{"↑↓ select", "→ steps", "enter log", "tab 1-3 pane", "v file", "r refresh", "z zoom"}
+	case v.focus == paneArtifacts:
+		hints = []string{"↑↓ select", "enter download", "tab 1-4 pane", "v file", "r refresh", "z zoom"}
 	case v.fileShown:
 		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", "tab 1-3 pane", "w wrap", "z zoom"}
 	default:

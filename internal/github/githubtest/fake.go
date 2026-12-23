@@ -30,6 +30,8 @@ type Fake struct {
 	Deployments map[int64][]github.PendingDeployment // run ID -> what it waits for
 	Reviews     []Review
 	Workflows   map[string][]github.Workflow // repo -> workflows
+	Artifacts   map[int64][]github.Artifact  // run ID -> artifacts
+	Zips        map[int64]string             // artifact ID -> its zip
 }
 
 // Review is a ReviewDeployments call.
@@ -55,6 +57,8 @@ func NewFake() *Fake {
 
 		Deployments: map[int64][]github.PendingDeployment{},
 		Workflows:   map[string][]github.Workflow{},
+		Artifacts:   map[int64][]github.Artifact{},
+		Zips:        map[int64]string{},
 	}
 }
 
@@ -247,4 +251,26 @@ func (f *Fake) ReviewDeployments(repo string, runID int64, review github.Deploym
 	defer f.mu.Unlock()
 	f.Reviews = append(f.Reviews, Review{runID, review})
 	return nil
+}
+
+func (f *Fake) ListArtifacts(repo string, runID int64) ([]github.Artifact, error) {
+	if err := f.record("ListArtifacts"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Artifacts[runID], nil
+}
+
+func (f *Fake) DownloadArtifact(repo string, artifactID int64) (io.ReadCloser, error) {
+	if err := f.record("DownloadArtifact"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	content, ok := f.Zips[artifactID]
+	if !ok {
+		return nil, fmt.Errorf("artifact %d: %w", artifactID, github.ErrNotFound)
+	}
+	return io.NopCloser(strings.NewReader(content)), nil
 }

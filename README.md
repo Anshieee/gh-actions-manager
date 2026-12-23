@@ -107,7 +107,7 @@ requests per hour.
 
 Updating a **remote** repository commits to it, so the token needs push access to that repository.
 
-The `runs` view uses the same token to read the runs, jobs and logs of a repository.
+The `runs` view uses the same token to read the runs, jobs, logs and artifacts of a repository.
 
 ## Commands
 
@@ -133,15 +133,18 @@ gh actions-manager --repo OWNER/REPO runs --status failure
   until then, its steps and their status are shown.
 - A run that waits for approval shows the environments it waits for. `a` opens a prompt with room for a comment:
   `enter` approves the deployments, `ctrl+r` rejects them. You must be a required reviewer of the environment.
+- When the selected run has artifacts, a pane lists them with their size and when they expire. `enter` there downloads
+  one and unzips it into a new folder named after it, in the current directory. It never overwrites: if the folder
+  exists, it says so and downloads nothing. Downloading needs a token, even from a public repository.
 - In a local clone, the repository is the one its git remotes point to: the one `gh repo set-default` chose, else
   `upstream`, `github` or `origin`.
 
 | Keys                        | Action                                                                 |
 |-----------------------------|------------------------------------------------------------------------|
 | `tab`, `shift+tab`          | Next, previous pane                                                    |
-| `1` `2` `3`                 | Go to the runs, the jobs, the log                                      |
+| `1` `2` `3` `4`             | Go to the runs, the jobs, the log, the artifacts                       |
 | `↑` `↓` (`k` `j`)           | Select a run or a job, scroll the log                                  |
-| `enter`                     | Go to the jobs, then to the log                                        |
+| `enter`                     | Go to the jobs, then to the log; download the selected artifact        |
 | `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |
 | `v`                         | View the run's workflow file at the run's commit, or the log again     |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |

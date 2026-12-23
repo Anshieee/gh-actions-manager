@@ -53,6 +53,10 @@ type API interface {
 	// JobLog returns the plain-text log of a job. It wraps ErrNotFound when GitHub has no log for the job: it has
 	// not completed yet, or its log has expired.
 	JobLog(repo string, jobID int64) (io.ReadCloser, error)
+	// ListArtifacts returns the artifacts of a workflow run, expired ones included.
+	ListArtifacts(repo string, runID int64) ([]Artifact, error)
+	// DownloadArtifact returns the zip of an artifact.
+	DownloadArtifact(repo string, artifactID int64) (io.ReadCloser, error)
 	// ListWorkflows returns the workflows of a repository, disabled ones and those GitHub manages included.
 	ListWorkflows(repo string) ([]Workflow, error)
 	// PendingDeployments returns the deployments a waiting run waits for.
@@ -71,7 +75,7 @@ type restClient interface {
 
 type restAPI struct {
 	client restClient
-	// logClient downloads job logs, which can take longer than requestTimeout. Defaults to client.
+	// logClient downloads job logs and artifacts, which can take longer than requestTimeout. Defaults to client.
 	logClient restClient
 }
 
@@ -310,16 +314,55 @@ func (r *restAPI) ListJobs(repo string, runID int64) ([]Job, error) {
 }
 
 func (r *restAPI) JobLog(repo string, jobID int64) (io.ReadCloser, error) {
+	body, err := r.download(fmt.Sprintf("%s/actions/jobs/%d/logs", repoPath(repo), jobID))
+	return body, wrapNotFound(err, http.StatusNotFound, http.StatusGone)
+}
+
+// download returns the body of a file, which GitHub redirects to a storage host for; go-gh's client only sends the
+// token to the GitHub host.
+func (r *restAPI) download(path string) (io.ReadCloser, error) {
 	client := r.logClient
 	if client == nil {
 		client = r.client
 	}
-	// GitHub redirects to a storage host; go-gh's client only sends the token to the GitHub host.
-	resp, err := client.Request(http.MethodGet, fmt.Sprintf("%s/actions/jobs/%d/logs", repoPath(repo), jobID), nil)
+	resp, err := client.Request(http.MethodGet, path, nil)
 	if err != nil {
-		return nil, wrapNotFound(err, http.StatusNotFound, http.StatusGone)
+		return nil, err
 	}
 	return resp.Body, nil
+}
+
+// Artifact is a file a workflow run produced, which GitHub keeps as a zip until it expires.
+type Artifact struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Size      int64     `json:"size_in_bytes"`
+	Expired   bool      `json:"expired"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (r *restAPI) ListArtifacts(repo string, runID int64) ([]Artifact, error) {
+	var artifacts []Artifact
+	for page := 1; page <= maxPages; page++ {
+		var resp struct {
+			TotalCount int        `json:"total_count"`
+			Artifacts  []Artifact `json:"artifacts"`
+		}
+		p := fmt.Sprintf("%s/actions/runs/%d/artifacts?per_page=%d&page=%d", repoPath(repo), runID, maxPerPage, page)
+		if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
+			return nil, wrapNotFound(err, http.StatusNotFound)
+		}
+		artifacts = append(artifacts, resp.Artifacts...)
+		if len(resp.Artifacts) == 0 || len(artifacts) >= resp.TotalCount {
+			break
+		}
+	}
+	return artifacts, nil
+}
+
+func (r *restAPI) DownloadArtifact(repo string, artifactID int64) (io.ReadCloser, error) {
+	body, err := r.download(fmt.Sprintf("%s/actions/artifacts/%d/zip", repoPath(repo), artifactID))
+	return body, wrapNotFound(err, http.StatusNotFound)
 }
 
 // Workflow is a workflow of a repository. Path is under .github/workflows/, except for the workflows GitHub manages,
