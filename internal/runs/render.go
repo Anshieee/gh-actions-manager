@@ -727,7 +727,7 @@ func (v *runsView) renderLog(keepOffset bool) {
 			add("")
 		}
 		switch {
-		case v.logLoading:
+		case v.logLoading, v.jobsLoading && j.Status == "completed" && v.logErr == nil:
 			add(styleFaint.Render("Loading the log…"))
 		case v.logErr != nil:
 			add(styleRed.Render(logErrorText(v.logErr)))
