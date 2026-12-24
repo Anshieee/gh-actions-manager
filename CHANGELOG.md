@@ -1,4 +1,8 @@
-## Unreleased
+## v2.3.0
+
+### ⚠️ Breaking Changes
+
+- `R` (`shift+r`) refreshes the `runs` view, instead of `r`, which now lists the repositories
 
 ### 🚀 Features
 
@@ -6,7 +10,6 @@
   at the top, lists the repositories with the status of their newest runs, to choose one. `<` and `>` still switch
 - `/` in the list of repositories of the `runs` view narrows it, as you type, to those whose name or folder contains
   each of the words
-- `R` (`shift+r`) refreshes the `runs` view, instead of `r`, which now lists the repositories
 
 ### 🐛 Bug Fixes
 
