@@ -217,7 +217,7 @@ func TestArtifactsLoading(t *testing.T) {
 		t.Errorf("%d more requests, want one, for run 2", got)
 	}
 	fake.Errs["ListArtifacts"] = fmt.Errorf("HTTP 500")
-	tv.press("4", "j", "r")
+	tv.press("4", "j", "R")
 	if len(tv.shownArtifacts()) != 3 || tv.artifactList.index != 1 {
 		t.Error("an error should keep the list")
 	}

@@ -3,9 +3,11 @@ package runs
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -19,13 +21,29 @@ import (
 type reposView struct {
 	repos         []repoView
 	shown         int
-	picker        *listCursor // the list of the repositories, which has the keyboard, nil while it is closed
+	picker        *repoPicker // the list of the repositories, which has the keyboard, nil while it is closed
 	width, height int
 }
 
 type repoView struct {
 	folder string // of its clone
 	view   *runsView
+}
+
+// repoPicker is the list of the repositories: those that match what is typed, all of them until then.
+type repoPicker struct {
+	listCursor       // among the matches
+	matches    []int // indexes of repositories
+	searching  bool  // the search input has the keyboard
+	search     textinput.Model
+}
+
+// selected is the index of the repository selected, false if none matches.
+func (p *repoPicker) selected() (int, bool) {
+	if len(p.matches) == 0 {
+		return 0, false
+	}
+	return p.matches[p.index], true
 }
 
 // repoMsg is a message for a repository's view.
@@ -117,11 +135,11 @@ func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return t, tea.Batch(cmds...)
 	case tea.KeyPressMsg:
 		if t.picker != nil {
-			return t, t.handlePickerKey(msg.String())
+			return t, t.handlePickerKey(msg)
 		}
 		if !t.current().hasKeyboard() {
 			switch msg.String() {
-			case "p":
+			case "r":
 				t.openPicker()
 				return t, nil
 			case "<":
@@ -149,6 +167,11 @@ func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return t, nil
 		}
+	default:
+		// The messages of the views' commands are repoMsgs, so this is pasted text or the like.
+		if t.picker != nil && t.picker.searching {
+			return t, t.updateSearch(msg)
+		}
 	}
 	return t, t.deliver(t.shown, msg)
 }
@@ -172,24 +195,54 @@ func (t *reposView) openPicker() {
 		t.current().status = "No room for the list of repositories: enlarge the window, or switch with < and >"
 		return
 	}
-	t.picker = &listCursor{index: t.shown}
+	t.picker = &repoPicker{search: newTextInput("/")}
+	t.picker.search.Placeholder = "part of a name, enter to show, esc for the whole list"
+	t.narrowPicker(t.shown)
+}
+
+// narrowPicker lists the repositories that match what is typed, and selects one of them, or else the first.
+func (t *reposView) narrowPicker(selected int) {
+	p := t.picker
+	words := strings.Fields(strings.ToLower(p.search.Value()))
+	p.matches = nil
+	for i, r := range t.repos {
+		if r.matches(words) {
+			p.matches = append(p.matches, i)
+		}
+	}
+	p.listCursor = listCursor{index: max(0, slices.Index(p.matches, selected))}
 	t.movePicker(0)
 }
 
-// pickerHeight is how many repositories the list shows at once, 0 if the window has no room for it.
+// matches reports whether the repository's name or folder contains each of words, which are in lower case.
+func (r repoView) matches(words []string) bool {
+	repo, folder := strings.ToLower(r.view.repo), strings.ToLower(r.folder)
+	return !slices.ContainsFunc(words, func(w string) bool {
+		return !strings.Contains(repo, w) && !strings.Contains(folder, w)
+	})
+}
+
+// pickerHeight is how many lines the list shows at once, 0 if the window has no room for it.
 func (t *reposView) pickerHeight() int {
-	return max(0, min(len(t.repos), t.height-4)) // without the header, the footer and the list's border
+	rows := len(t.repos)
+	if t.picker != nil {
+		rows = max(1, len(t.picker.matches)) // a line says that none matches
+	}
+	return max(0, min(rows, t.height-4)) // without the header, the footer and the list's border
 }
 
 func (t *reposView) movePicker(delta int) {
 	if p := t.picker; p != nil {
-		p.index = min(max(p.index+delta, 0), len(t.repos)-1)
-		p.offset = clampOffset(p.offset, p.index, t.pickerHeight(), len(t.repos))
+		p.index = max(0, min(p.index+delta, len(p.matches)-1))
+		p.offset = clampOffset(p.offset, p.index, t.pickerHeight(), len(p.matches))
 	}
 }
 
-func (t *reposView) handlePickerKey(key string) tea.Cmd {
-	switch key {
+func (t *reposView) handlePickerKey(msg tea.KeyPressMsg) tea.Cmd {
+	if t.picker.searching {
+		return t.handleSearchKey(msg)
+	}
+	switch msg.String() {
 	case "up", "k":
 		t.movePicker(-1)
 	case "down", "j":
@@ -203,9 +256,66 @@ func (t *reposView) handlePickerKey(key string) tea.Cmd {
 	case "end", "G":
 		t.movePicker(len(t.repos))
 	case "enter":
-		return t.pick(t.picker.index)
-	case "esc", "p", "q", "ctrl+c":
+		return t.pickSelected()
+	case "/":
+		t.picker.searching = true
+		t.narrowPicker(t.shown)
+		return t.picker.search.Focus()
+	case "esc", "r", "q", "ctrl+c":
 		t.picker = nil
+	}
+	return nil
+}
+
+// handleSearchKey handles a key while the user types: text, but for the few that move the selection or end the search.
+func (t *reposView) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "up":
+		t.movePicker(-1)
+	case "down":
+		t.movePicker(1)
+	case "pgup":
+		t.movePicker(-t.pickerHeight())
+	case "pgdown":
+		t.movePicker(t.pickerHeight())
+	case "enter":
+		return t.pickSelected()
+	case "esc":
+		selected, ok := t.picker.selected()
+		if !ok {
+			selected = t.shown
+		}
+		t.picker.searching = false
+		t.picker.search.Blur()
+		t.picker.search.Reset()
+		t.narrowPicker(selected)
+	case "ctrl+c":
+		t.picker = nil
+	default:
+		return t.updateSearch(msg)
+	}
+	return nil
+}
+
+// updateSearch passes a message on to the search input, and narrows the list if that changes the text.
+func (t *reposView) updateSearch(msg tea.Msg) tea.Cmd {
+	p := t.picker
+	before := p.search.Value()
+	var cmd tea.Cmd
+	p.search, cmd = p.search.Update(msg)
+	switch typed := p.search.Value(); {
+	case typed == before:
+	case strings.TrimSpace(typed) == "":
+		t.narrowPicker(t.shown)
+	default:
+		t.narrowPicker(-1)
+	}
+	return cmd
+}
+
+func (t *reposView) pickSelected() tea.Cmd {
+	if repo, ok := t.picker.selected(); ok {
+		return t.pick(repo)
 	}
 	return nil
 }
@@ -224,18 +334,34 @@ func (t *reposView) clickPicker(m tea.Mouse) tea.Cmd {
 	width, col, row := t.pickerWidth(), m.X-1, m.Y-2
 	switch {
 	case col >= 0 && col < width-2 && row >= 0 && row < t.pickerHeight():
-		return t.pick(t.picker.offset + row)
+		if i := t.picker.offset + row; i < len(t.picker.matches) {
+			return t.pick(t.picker.matches[i])
+		}
 	case m.X >= width || m.Y == 0 || row > t.pickerHeight():
 		t.picker = nil
 	}
 	return nil
 }
 
-func (t *reposView) pickerTitle() string { return fmt.Sprintf("Repositories · %d", len(t.repos)) }
+const noRepoMatches = "   No repository matches"
 
-// pickerWidth fits the longest repository, border included, as far as the window has room.
+func (t *reposView) pickerTitle() string {
+	if strings.TrimSpace(t.picker.search.Value()) == "" {
+		return fmt.Sprintf("Repositories · %d", len(t.repos))
+	}
+	return narrowedTitle(len(t.picker.matches), len(t.repos))
+}
+
+func narrowedTitle(matches, repos int) string {
+	return fmt.Sprintf("Repositories · %d of %d", matches, repos)
+}
+
+// pickerWidth fits the longest repository, border included, as far as the window has room. It doesn't depend on what
+// is typed, so that the list doesn't jump from side to side.
 func (t *reposView) pickerWidth() int {
-	width := ansi.StringWidth(t.pickerTitle()) + 5 // the title's corners, the spaces around it and a bit of border
+	n := len(t.repos)
+	width := ansi.StringWidth(narrowedTitle(n, n)) + 5 // the corners, the spaces around the title and a bit of border
+	width = max(width, ansi.StringWidth(noRepoMatches)+3)
 	for i := range t.repos {
 		width = max(width, ansi.StringWidth(t.pickerRow(i))+3) // a space at the end
 	}
@@ -247,7 +373,7 @@ func (t *reposView) pickerWidth() int {
 func (t *reposView) pickerRow(i int) string {
 	r := t.repos[i]
 	marker, icon, name := " ", r.view.newestIcon(), r.view.repo
-	if t.picker != nil && i == t.picker.index {
+	if selected, ok := t.picker.selected(); ok && i == selected {
 		marker = styleAccent.Render("▌")
 	}
 	if icon == "" {
@@ -269,15 +395,23 @@ func (t *reposView) render() string {
 		return content
 	}
 	var rows []string
-	for i := range t.pickerHeight() {
-		rows = append(rows, t.pickerRow(t.picker.offset+i))
+	if len(t.picker.matches) == 0 {
+		rows = append(rows, styleFaint.Render(noRepoMatches))
+	} else {
+		for _, repo := range t.picker.matches[t.picker.offset:][:t.pickerHeight()] {
+			rows = append(rows, t.pickerRow(repo))
+		}
 	}
 	drawn := box(t.pickerTitle(), rows, t.pickerWidth(), len(rows)+2, true)
 	lines := strings.Split(content, "\n")
 	last := len(lines) - 1
 	body := drawOver(strings.Join(lines[1:last], "\n"), drawn, 0, 0, t.width, t.height-2)
-	hints := " ↑↓ select · enter show · esc close"
-	return lines[0] + "\n" + body + "\n" + fit(styleFaint.Render(hints), t.width)
+	footer := styleFaint.Render(" ↑↓ select · / search · enter show · esc close")
+	if t.picker.searching {
+		setInputWidth(&t.picker.search, max(10, t.width-4))
+		footer = t.picker.search.View()
+	}
+	return lines[0] + "\n" + body + "\n" + fit(footer, t.width)
 }
 
 func (t *reposView) View() tea.View {

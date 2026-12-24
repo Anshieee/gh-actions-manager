@@ -351,11 +351,11 @@ func (v *runsView) hints() []string {
 		hints = []string{"↑↓ scroll", "? close", "shift+drag selects text (option+drag on macOS)"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
-		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", panes, "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", panes, "v file", "R refresh", "z zoom"}
 	case v.focus == paneJobs:
-		hints = []string{"↑↓ select", "→ steps", "enter log", panes, "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "→ steps", "enter log", panes, "v file", "R refresh", "z zoom"}
 	case v.focus == paneArtifacts:
-		hints = []string{"↑↓ select", "enter download", panes, "v file", "r refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter download", panes, "v file", "R refresh", "z zoom"}
 	case v.fileShown:
 		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", panes, "w wrap", "z zoom"}
 	default:
@@ -366,7 +366,7 @@ func (v *runsView) hints() []string {
 		hints = slices.Insert(hints, 2, "a approve")
 	}
 	if v.oneOfSeveral && !v.help {
-		hints = slices.Insert(hints, 3, "p repo")
+		hints = slices.Insert(hints, 3, "r repo")
 	}
 	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
 		hints = hints[:len(hints)-1]

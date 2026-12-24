@@ -49,12 +49,14 @@ record_repos() {
 	wait_for 'Limit the requests'
 	settle 1
 	cap 150
-	press 120 p
+	press 120 r
 	press 60 Down Down
 	press 100 Down
 	press 200 Enter
-	press 100 p
-	press 60 Up
+	press 100 r
+	press 90 /
+	type_text mob
+	cap 120
 	press 220 Enter
 }
 

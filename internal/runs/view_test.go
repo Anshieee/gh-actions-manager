@@ -110,6 +110,7 @@ func keyMsg(key string) tea.KeyPressMsg {
 	codes := map[string]rune{
 		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight, "enter": tea.KeyEnter,
 		"tab": tea.KeyTab, "esc": tea.KeyEscape, "space": tea.KeySpace, "pgdown": tea.KeyPgDown,
+		"pgup": tea.KeyPgUp, "backspace": tea.KeyBackspace,
 	}
 	if code, ok := codes[key]; ok {
 		return tea.KeyPressMsg{Code: code}
@@ -418,7 +419,7 @@ func TestRunsViewExpiredLog(t *testing.T) {
 	}
 	// r retries.
 	api.Logs[7] = testLog
-	tv.press("r")
+	tv.press("R")
 	if tv.log == nil {
 		t.Error("r should load the log again")
 	}

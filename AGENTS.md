@@ -81,10 +81,11 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `approve.go`: the prompt to review a waiting run's deployments. `artifacts.go`, `download.go`: the artifacts pane,
     and downloads, a chunk per `tea.Cmd`, into a hidden folder that gets its name at the end. `Run` calls
     `downloads.stop` when the program ends, to remove what is unfinished.
-  - `repos.go`: `reposView` holds a `runsView` per repository, and the list that `p` or a click on the title opens to
-    choose the one shown. It wraps the messages of each view's commands in a `repoMsg` that takes them back to it. A
-    hidden view only handles its runs and downloads: it keeps other messages until it is shown (`deferWhileHidden`), so
-    a new message type that must be handled at once has to be listed there.
+  - `repos.go`: `reposView` holds a `runsView` per repository, and the list that `r` or a click on the title opens to
+    choose the one shown, narrowed by what is typed after `/` (`repoPicker`: its cursor is an index among the matches,
+    not among the repositories). It wraps the messages of each view's commands in a `repoMsg` that takes them back to
+    it. A hidden view only handles its runs and downloads: it keeps other messages until it is shown
+    (`deferWhileHidden`), so a new message type that must be handled at once has to be listed there.
 
 `scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out. Its scripts drive
 the extension in tmux and capture its screens, and `main.go` draws them for ImageMagick to join into the GIFs in

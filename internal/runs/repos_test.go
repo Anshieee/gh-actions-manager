@@ -82,6 +82,13 @@ func (tr *testRepos) press(keys ...string) {
 	}
 }
 
+// typeText types a text, a key per character.
+func (tr *testRepos) typeText(text string) {
+	for _, r := range text {
+		tr.send(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
 func (tr *testRepos) screen() string {
 	tr.t.Helper()
 	lines := strings.Split(tr.render(), "\n")
@@ -110,6 +117,19 @@ func (tr *testRepos) rows() []string {
 	return rows
 }
 
+func (tr *testRepos) footer() string {
+	tr.t.Helper()
+	lines := strings.Split(tr.screen(), "\n")
+	return strings.TrimRight(lines[len(lines)-1], " ")
+}
+
+// listTop is the top border of the open list, with its title.
+func (tr *testRepos) listTop() string {
+	tr.t.Helper()
+	top, _, _ := strings.Cut(strings.Split(tr.screen(), "\n")[1], "╮")
+	return top
+}
+
 func (tr *testRepos) header() string {
 	tr.t.Helper()
 	return strings.Split(tr.screen(), "\n")[0]
@@ -136,7 +156,10 @@ func TestRepoPicker(t *testing.T) {
 		t.Errorf("the panes should follow the header:\n%s", tr.screen())
 	}
 
-	tr.press("p")
+	if got := tr.footer(); !strings.Contains(got, " · r repo · ") || !strings.Contains(got, " · R refresh · ") {
+		t.Errorf("footer %q", got)
+	}
+	tr.press("r")
 	if !strings.Contains(tr.screen(), "Repositories · 4") || !strings.Contains(tr.screen(), "enter show") {
 		t.Errorf("screen:\n%s", tr.screen())
 	}
@@ -149,7 +172,7 @@ func TestRepoPicker(t *testing.T) {
 		!strings.Contains(tr.screen(), "Only in b") || !strings.Contains(tr.View().WindowTitle, "o/b") {
 		t.Errorf("repository %d:\n%s", tr.shown, tr.screen())
 	}
-	tr.press("p")
+	tr.press("r")
 	if got := tr.rows()[1]; got != "▌● o/b" {
 		t.Errorf("the list should open on the repository shown: %q", got)
 	}
@@ -158,8 +181,8 @@ func TestRepoPicker(t *testing.T) {
 		t.Errorf("screen:\n%s", tr.screen())
 	}
 
-	for _, key := range []string{"esc", "p", "q", "ctrl+c"} {
-		tr.press("p", "up", key)
+	for _, key := range []string{"esc", "r", "q", "ctrl+c"} {
+		tr.press("r", "up", key)
 		if tr.picker != nil || tr.shown != 3 || tr.quit {
 			t.Errorf("%s: open %v, repository %d, quit %v", key, tr.picker != nil, tr.shown, tr.quit)
 		}
@@ -181,7 +204,7 @@ func TestRepoPickerScrolls(t *testing.T) {
 		repos = append(repos, fmt.Sprintf("o/repository-%02d", i))
 	}
 	tr := newTestRepos(t, fake, runsViewOptions{}, 60, 20, repos...)
-	tr.press("p")
+	tr.press("r")
 	for i := range repos {
 		if rows := tr.rows(); len(rows) != 16 || !slices.ContainsFunc(rows, func(r string) bool {
 			return strings.HasPrefix(r, "▌") && strings.HasSuffix(r, repos[i])
@@ -206,13 +229,13 @@ func TestRepoPickerScrolls(t *testing.T) {
 	if tr.picker != nil {
 		t.Error("the list should close when the window has no room for it")
 	}
-	tr.press("p")
+	tr.press("r")
 	if tr.picker != nil || !strings.Contains(tr.screen(), "No room for the list") {
 		t.Errorf("screen:\n%s", tr.screen())
 	}
 	for _, size := range [][2]int{{12, 20}, {3, 10}, {60, 5}, {60, 3}, {60, 1}, {200, 9}} {
 		tr := newTestRepos(t, fake, runsViewOptions{}, size[0], size[1], repos...)
-		tr.press("p")
+		tr.press("r")
 		if size[1] > 2 { // below, only the header shows
 			tr.screen()
 		}
@@ -255,16 +278,258 @@ func TestRepoPickerClicks(t *testing.T) {
 	if tr.picker != nil || tr.view().help {
 		t.Error("a click on the title should close the keys screen, and only that")
 	}
-	tr.press("/", "p")
+	tr.press("/", "r")
 	if tr.picker != nil || tr.view().window == nil {
-		t.Error("p should go to the window")
+		t.Error("r should go to the window")
+	}
+}
+
+// newSearchedRepos opens the list on five repositories, the second of which is shown.
+func newSearchedRepos(t *testing.T, height int) *testRepos {
+	t.Helper()
+	tr := newTestRepos(t, newReposAPI(), runsViewOptions{}, 140, height,
+		"acme/api", "acme/shop-api", "acme/docs", "other/Shop", "acme/jpgq")
+	tr.repos[2].folder = "work/shopping"
+	tr.press(">", "r")
+	return tr
+}
+
+func TestRepoPickerSearchMatches(t *testing.T) {
+	all := []string{"  acme/api", "  acme/shop-api", "  acme/docs  work/shopping", "  other/Shop", "  acme/jpgq"}
+	for _, tt := range []struct {
+		typed string
+		want  []int
+	}{
+		{"", []int{0, 1, 2, 3, 4}},
+		{"  ", []int{0, 1, 2, 3, 4}},
+		{"api", []int{0, 1}},
+		{"SHOP", []int{1, 2, 3}}, // the third by its folder
+		{"api shop", []int{1}},
+		{" shop  acme ", []int{1, 2}}, // the third has a word in its name, the other in its folder
+		{"acme/s", []int{1}},
+		{"jpgq", []int{4}}, // letters that are keys of the list
+		{"apx", nil},
+		{"aap", nil},
+	} {
+		tr := newSearchedRepos(t, 30)
+		requests := len(tr.repos[0].view.api.(*githubtest.Fake).Limits())
+		tr.press("/")
+		tr.typeText(tt.typed)
+		var want []string
+		for _, i := range tt.want {
+			want = append(want, strings.TrimSpace(all[i]))
+		}
+		if len(want) == 0 {
+			want = []string{"No repository matches"}
+		}
+		var got []string
+		for _, row := range tr.rows() {
+			got = append(got, strings.TrimLeft(row, "▌✗●! "))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: list %q, want %q", tt.typed, got, want)
+		}
+		title := fmt.Sprintf("Repositories · %d of 5 ", len(tt.want))
+		if strings.TrimSpace(tt.typed) == "" {
+			title = "Repositories · 5 "
+		}
+		if !strings.Contains(tr.listTop(), title) {
+			t.Errorf("%q: title %q, want %q", tt.typed, tr.listTop(), title)
+		}
+		if tr.picker == nil || tr.shown != 1 || tr.quit {
+			t.Errorf("%q: open %v, repository %d, quit %v", tt.typed, tr.picker != nil, tr.shown, tr.quit)
+		}
+		if got := len(tr.repos[0].view.api.(*githubtest.Fake).Limits()); got != requests {
+			t.Errorf("%q: %d requests to GitHub", tt.typed, got-requests)
+		}
+	}
+}
+
+// selected is the row of the open list that is selected, "" without one.
+func (tr *testRepos) selected() string {
+	tr.t.Helper()
+	for _, row := range tr.rows() {
+		if strings.HasPrefix(row, "▌") {
+			return strings.TrimLeft(row, "▌✗●! ")
+		}
+	}
+	return ""
+}
+
+func TestRepoPickerSearchSelection(t *testing.T) {
+	tr := newSearchedRepos(t, 30)
+	if got := tr.footer(); got != " ↑↓ select · / search · enter show · esc close" {
+		t.Errorf("footer %q", got)
+	}
+	expect := func(what, want string) {
+		t.Helper()
+		if got := tr.selected(); got != want {
+			t.Errorf("%s: %q is selected, want %q", what, got, want)
+		}
+	}
+	tr.press("/")
+	if got := tr.footer(); !strings.HasPrefix(got, "/") {
+		t.Errorf("footer %q", got)
+	}
+	expect("nothing typed", "acme/shop-api")
+	tr.typeText("a")
+	expect("a", "acme/api")
+	tr.press("down")
+	expect("down", "acme/shop-api")
+	tr.press("left")
+	expect("a move in the text", "acme/shop-api")
+	tr.press("right")
+	tr.typeText("c")
+	expect("ac", "acme/api")
+	if got := tr.footer(); !strings.HasPrefix(got, "/ac") {
+		t.Errorf("footer %q", got)
+	}
+	tr.press("pgdown")
+	expect("pgdown", "acme/jpgq")
+	tr.press("pgup")
+	expect("pgup", "acme/api")
+	tr.send(tea.MouseWheelMsg{X: 50, Y: 5, Button: tea.MouseWheelDown})
+	tr.press("down")
+	expect("the wheel and down", "acme/docs  work/shopping")
+
+	fake := tr.repos[2].view.api.(*githubtest.Fake)
+	fake.Runs["acme/docs"] = testRuns()
+	tr.run(wrapCmd(2, tr.repos[2].view.loadRuns()))
+	if got := tr.rows()[2]; got != "▌✗ acme/docs  work/shopping" {
+		t.Errorf("after a refresh: %q", got)
+	}
+
+	tr.press("backspace", "backspace")
+	expect("the text erased", "acme/shop-api")
+	tr.typeText("other")
+	tr.press("enter")
+	if tr.picker != nil || tr.shown != 3 {
+		t.Errorf("enter: open %v, repository %d", tr.picker != nil, tr.shown)
+	}
+	tr.press("r")
+	if len(tr.rows()) != 5 || strings.HasPrefix(tr.footer(), "/") {
+		t.Errorf("opened again, the list should be whole:\n%s", tr.screen())
+	}
+	expect("opened again", "other/Shop")
+}
+
+func TestRepoPickerSearchCloses(t *testing.T) {
+	tr := newSearchedRepos(t, 30)
+	tr.press("/")
+	tr.typeText("shop")
+	tr.press("down", "esc")
+	if tr.picker == nil || len(tr.rows()) != 5 || tr.selected() != "acme/docs  work/shopping" {
+		t.Fatalf("esc should go back to the whole list, on the same repository:\n%s", tr.screen())
+	}
+	tr.press("k") // a key again
+	if got := tr.selected(); got != "acme/shop-api" {
+		t.Errorf("k selected %q", got)
+	}
+	tr.press("/")
+	if got := tr.rows(); len(got) != 5 {
+		t.Errorf("a new search should start empty: %q", got)
+	}
+	tr.press("esc", "esc")
+	if tr.picker != nil || tr.shown != 1 {
+		t.Errorf("esc twice: open %v, repository %d", tr.picker != nil, tr.shown)
+	}
+
+	tr.press("r", "/")
+	tr.typeText("nothing")
+	tr.press("down", "pgdown", "enter")
+	if tr.picker == nil || tr.shown != 1 {
+		t.Error("enter should do nothing without a match")
+	}
+	tr.click(4, 2)
+	if tr.picker == nil || tr.shown != 1 {
+		t.Error("a click should do nothing without a match")
+	}
+	tr.press("esc")
+	if got := tr.selected(); got != "acme/shop-api" {
+		t.Errorf("esc without a match selected %q, want the repository shown", got)
+	}
+	tr.press("/")
+	tr.typeText("api")
+	tr.press("ctrl+c")
+	if tr.picker != nil || tr.shown != 1 || tr.quit {
+		t.Errorf("ctrl+c: open %v, repository %d, quit %v", tr.picker != nil, tr.shown, tr.quit)
+	}
+}
+
+func TestRepoPickerSearchPastedText(t *testing.T) {
+	tr := newSearchedRepos(t, 30)
+	tr.press("/")
+	tr.send(tea.PasteMsg{Content: "shop\napi"})
+	if got := tr.rows(); len(got) != 1 || tr.selected() != "acme/shop-api" {
+		t.Errorf("list %q", got)
+	}
+}
+
+func TestRepoPickerSearchClicks(t *testing.T) {
+	tr := newSearchedRepos(t, 30)
+	tr.press("/")
+	tr.typeText("shop")
+	tr.click(4, 3) // the header, the border, acme/shop-api, acme/docs
+	if tr.picker != nil || tr.shown != 2 {
+		t.Errorf("a click on the second match: open %v, repository %d", tr.picker != nil, tr.shown)
+	}
+
+	// Scrolled, on a window with room for two.
+	tr = newSearchedRepos(t, 6)
+	tr.press("/")
+	tr.typeText("shop")
+	tr.press("down", "down")
+	if rows := tr.rows(); len(rows) != 2 || tr.selected() != "other/Shop" {
+		t.Fatalf("list %q", rows)
+	}
+	tr.click(4, 2)
+	if tr.picker != nil || tr.shown != 2 {
+		t.Errorf("a click on the first row: open %v, repository %d", tr.picker != nil, tr.shown)
+	}
+}
+
+func TestRepoPickerSearchKeepsTheWidth(t *testing.T) {
+	for _, repos := range [][]string{{"o/a", "o/b"}, {"o/a", "o/a-much-longer-name-than-the-title-of-the-list"}} {
+		tr := newTestRepos(t, newReposAPI(), runsViewOptions{}, 140, 30, repos...)
+		tr.press("r")
+		width := ansi.StringWidth(tr.listTop())
+		tr.press("/")
+		for _, typed := range []string{"o", "/", "a", "zzz"} {
+			tr.typeText(typed)
+			if got := ansi.StringWidth(tr.listTop()); got != width {
+				t.Errorf("%q: %d cells wide, %d before", typed, got, width)
+			}
+			if !strings.Contains(tr.listTop(), " of 2 ") {
+				t.Errorf("the title is cut: %q", tr.listTop())
+			}
+		}
+		if got := tr.rows(); !slices.Equal(got, []string{"   No repository matches"}) {
+			t.Errorf("list %q", got)
+		}
+	}
+}
+
+func TestRepoPickerSearchResizes(t *testing.T) {
+	tr := newSearchedRepos(t, 30)
+	tr.press("/")
+	tr.typeText("shop")
+	tr.press("down", "down")
+	tr.send(tea.WindowSizeMsg{Width: 30, Height: 5})
+	if rows := tr.rows(); len(rows) != 1 || tr.selected() != "other/Shop" {
+		t.Errorf("on a smaller window: %q", rows)
+	}
+	tr.typeText(strings.Repeat("long ", 20)) // the footer still fits, as screen checks
+	tr.screen()
+	tr.send(tea.WindowSizeMsg{Width: 30, Height: 4})
+	if tr.picker != nil {
+		t.Error("the list should close when the window has no room for it")
 	}
 }
 
 func TestRepoPickerFollowsTheRuns(t *testing.T) {
 	fake := newReposAPI()
 	tr := newTestRepos(t, fake, runsViewOptions{}, 140, 30, "o/a", "o/b")
-	tr.press("p")
+	tr.press("r")
 	fake.Runs["o/b"] = testRuns()
 	tr.run(wrapCmd(1, tr.repos[1].view.loadRuns()))
 	if got := tr.rows()[1]; got != " ✗ o/b" {
@@ -303,11 +568,12 @@ func TestReposKeepTheirState(t *testing.T) {
 	if tr.shown != 1 {
 		t.Error("< should do nothing on the keys screen")
 	}
-	if !strings.Contains(strings.Join(tr.view().helpLines(200), "\n"), "choose the repository") {
-		t.Error("the keys lack p")
+	help := strings.Join(tr.view().helpLines(200), "\n")
+	if !strings.Contains(help, "choose the repository (or click its name), / searches") {
+		t.Error("the keys lack r, or its search")
 	}
 	if strings.Contains(strings.Join(newTestView(t, fake, 140, 30).helpLines(200), "\n"), "repository") {
-		t.Error("the keys list p without other repositories")
+		t.Error("the keys list r without other repositories")
 	}
 }
 
@@ -316,7 +582,7 @@ func stripFooter(s string) string { return s[:strings.LastIndex(s, "\n")] }
 func TestReposResponsesReachTheirView(t *testing.T) {
 	fake := newReposAPI()
 	tr := newTestRepos(t, fake, runsViewOptions{}, 140, 30, "o/a", "o/b")
-	_, refresh := tr.Update(keyMsg("r")) // a's requests, on their way
+	_, refresh := tr.Update(keyMsg("R")) // a's requests, on their way
 	tr.clock = tr.clock.Add(time.Minute)
 	tr.press(">")
 	b := tr.screen()
@@ -437,9 +703,9 @@ func TestReposQuit(t *testing.T) {
 func TestSingleRepo(t *testing.T) {
 	tv := newTestView(t, newTestRunsAPI(), 140, 30)
 	before := tv.screen()
-	tv.press("<", ">", "p")
+	tv.press("<", ">", "r")
 	if tv.screen() != before {
-		t.Error("<, > and p should do nothing with a single repository")
+		t.Error("<, > and r should do nothing with a single repository")
 	}
 }
 

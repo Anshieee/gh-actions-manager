@@ -21,7 +21,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"v", "view the run's workflow file, or the log again"},
 			{"a", "approve or reject the deployments the run waits for"},
 			{"z", "zoom the pane in and out"},
-			{"r", "refresh now (the view also refreshes by itself)"},
+			{"R", "refresh now (the view also refreshes by itself)"},
 			{"q, ctrl+c", "quit"},
 		}},
 		{"Runs and jobs", [][2]string{
@@ -54,7 +54,8 @@ func (v *runsView) helpColumns() [2][]helpSection {
 	}}
 	if v.oneOfSeveral {
 		everywhere := &columns[0][0]
-		everywhere.keys = slices.Insert(everywhere.keys, 2, [2]string{"p", "choose the repository (or click its name)"},
+		everywhere.keys = slices.Insert(everywhere.keys, 2,
+			[2]string{"r", "choose the repository (or click its name), / searches"},
 			[2]string{"< >", "previous, next repository"})
 	}
 	return columns

@@ -2,8 +2,11 @@
 
 ### 🚀 Features
 
-- Started in a folder of clones, the `runs` view no longer has a line of tabs: `p`, or a click on the repository's name
+- Started in a folder of clones, the `runs` view no longer has a line of tabs: `r`, or a click on the repository's name
   at the top, lists the repositories with the status of their newest runs, to choose one. `<` and `>` still switch
+- `/` in the list of repositories of the `runs` view narrows it, as you type, to those whose name or folder contains
+  each of the words
+- `R` (`shift+r`) refreshes the `runs` view, instead of `r`, which now lists the repositories
 
 ### 🐛 Bug Fixes
 

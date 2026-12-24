@@ -187,7 +187,7 @@ func TestNothingToApprove(t *testing.T) {
 		t.Errorf("status %q", got)
 	}
 	fake.Deployments[1] = []github.PendingDeployment{environment(100, "production", false)} // a wait timer alone
-	tv.press("r", "a")
+	tv.press("R", "a")
 	if got := footer(tv); got != "production has no reviewers: nothing to approve" {
 		t.Errorf("status %q", got)
 	}

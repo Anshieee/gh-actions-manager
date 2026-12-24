@@ -690,7 +690,7 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.resize()
 		}
 		return nil
-	case "r":
+	case "R":
 		return v.refresh()
 	case "v":
 		return v.toggleFile()

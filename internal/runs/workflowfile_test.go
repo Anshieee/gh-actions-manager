@@ -82,7 +82,7 @@ func TestWorkflowFileFollowsTheSelection(t *testing.T) {
 		t.Errorf("job %q: file at line %d, want 3", tv.selectedJobName(), top)
 	}
 	// Refreshing doesn't scroll back to the job; selecting one of its steps does.
-	tv.press("3", "G", "r")
+	tv.press("3", "G", "R")
 	if top := tv.file.lineAtTop(); top < 30 {
 		t.Errorf("a refresh scrolled the file to %d", top)
 	}
@@ -188,7 +188,7 @@ func TestWorkflowFileMissing(t *testing.T) {
 		if !strings.Contains(tv.screen(), tc.want) {
 			t.Errorf("screen lacks %q:\n%s", tc.want, tv.screen())
 		}
-		tv.press("v", "v", "r")
+		tv.press("v", "v", "R")
 		if n := api.CallCount("GetFileAt"); n > 1 {
 			t.Errorf("%s was requested %d times", tc.path, n)
 		}
@@ -204,7 +204,7 @@ func TestWorkflowFileError(t *testing.T) {
 		t.Errorf("screen:\n%s", tv.screen())
 	}
 	delete(api.Errs, "GetFileAt")
-	tv.press("r")
+	tv.press("R")
 	if !strings.Contains(tv.screen(), "20    test:") {
 		t.Errorf("r should load the file again:\n%s", tv.screen())
 	}
