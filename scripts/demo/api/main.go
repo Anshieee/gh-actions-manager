@@ -166,10 +166,21 @@ func ciJobs(failing bool) []job {
 	test := done("test", "success", command("make test", "success", 48, "ok   acme/shop/cart      0.412s",
 		"ok   acme/shop/checkout  1.873s", "ok   acme/shop/giftcard  0.094s", "ok   acme/shop/stock     0.730s"))
 	if failing {
-		test = done("test", "failure", command("make test", "failure", 41, "ok   acme/shop/cart      0.412s",
-			"--- FAIL: TestDiscountedTotal (0.02s)", "    checkout_test.go:88: total = 4.91, want 4.90",
-			"FAIL acme/shop/checkout  1.901s", "ok   acme/shop/stock     0.730s", "make: *** [Makefile:12: test] Error 1",
-			"##[error]Process completed with exit code 2."))
+		// Long enough to scroll, so that the view is seen to open on the error.
+		lines := []string{"go: downloading github.com/jackc/pgx/v5 v5.9.2",
+			"go: downloading github.com/shopspring/decimal v1.4.0", "?    acme/shop/cmd/shop  [no test files]"}
+		passed := func(packages ...string) {
+			for _, pkg := range packages {
+				lines = append(lines, fmt.Sprintf("ok   acme/shop/%-10s %d.%03ds", pkg, len(pkg)%3, 97*len(pkg)%1000))
+			}
+		}
+		passed("accounts", "address", "audit", "basket", "billing", "cart", "catalog")
+		lines = append(lines, "--- FAIL: TestDiscountedTotal (0.02s)", "    checkout_test.go:88: total = 4.91, want 4.90",
+			"FAIL acme/shop/checkout  1.901s")
+		passed("coupons", "currency", "customers", "emails", "events", "fraud", "giftcard", "inventory", "invoices",
+			"loyalty", "orders", "payments", "search", "shipping", "stock")
+		lines = append(lines, "FAIL", "make: *** [Makefile:12: test] Error 1", "##[error]Process completed with exit code 2.")
+		test = done("test", "failure", command("make test", "failure", 41, lines...))
 	}
 	return []job{
 		done("lint", "success", command("make lint", "success", 12, "0 issues.")),

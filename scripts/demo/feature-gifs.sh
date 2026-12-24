@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Records the features the README shows, a GIF each in docs/, on the sample repositories of the make-believe GitHub API
-# in api/: nothing real is read, started or approved.
+# Records the features the README shows, a GIF each in docs/ (runs.gif is the one at its top), on the sample
+# repositories of the make-believe GitHub API in api/: nothing real is read, started or approved.
 #
 #	scripts/demo/feature-gifs.sh [NAME...]   # default: all of them, see the record_ functions
 source "$(dirname "$0")/lib.sh"
@@ -19,8 +19,9 @@ open() { # open DIR COMMAND: starts COMMAND in DIR on a new copy of the sample d
 	"$work/api" >"$work/address" &
 	server=$!
 	until [ -s "$work/address" ]; do sleep 0.1; done
-	start "$1" "$2" "HTTP_PROXY=http://$(cat "$work/address")" GH_HOST=github.localhost PATH="$work:$PATH" \
-		GH_TOKEN=demo GH_CONFIG_DIR="$work/config"
+	# A NO_PROXY that lists localhost would send github.localhost past the proxy.
+	start "$1" "$2" "HTTP_PROXY=http://$(cat "$work/address")" NO_PROXY= no_proxy= GH_HOST=github.localhost \
+		PATH="$work:$PATH" GH_TOKEN=demo GH_CONFIG_DIR="$work/config"
 }
 open_shop() { # the runs view of acme/shop
 	rm -rf "$work/empty"
@@ -37,6 +38,21 @@ press() { # press DELAY KEY...: presses each key, and captures what it shows
 		settle 0.5
 		cap "$delay"
 	done
+}
+
+record_runs() { # the README's first animation: from a red run to its error
+	open_shop
+	cap 200
+	press 70 Down
+	press 320 Down
+	press 60 3
+	press 160 z
+	press 60 /
+	type_text FAIL
+	key Enter
+	sleep 0.3; cap 150
+	press 110 n
+	press 200 z
 }
 
 record_repos() {
@@ -173,12 +189,16 @@ EOF
 (cd "$here" && go build -o "$work/api" ./api)
 mkdir -p "$work/config" "$work/clones"
 export GIT_PAGER=cat
-all=(repos filter workflow_file artifacts dispatch approve update_actions)
+all=(runs repos filter workflow_file artifacts dispatch approve update_actions)
 [ $# -gt 0 ] || set -- "${all[@]}"
 for name in "$@"; do
 	name=${name//-/_}
 	declare -F "record_$name" >/dev/null || fail "no recording named $name, only: ${all[*]}"
-	if [ "$name" = update_actions ]; then rows=22; else rows=26; fi
+	case $name in
+	runs) rows=34 ;;
+	update_actions) rows=22 ;;
+	*) rows=26 ;;
+	esac
 	"record_$name"
 	finish "$root/docs/${name//_/-}.gif"
 done
