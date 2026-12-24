@@ -18,7 +18,7 @@ import (
 )
 
 // currentVersion is the version of the extension. Bump it, and add a CHANGELOG entry, when releasing.
-const currentVersion = "v2.2.0"
+const currentVersion = "v2.3.0"
 
 // version overrides currentVersion when set at build time, as release builds do with
 // -ldflags "-X main.version=<release tag>".

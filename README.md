@@ -1,23 +1,18 @@
 # gh actions-manager
 
-A [GitHub CLI](https://cli.github.com/) extension that lets you browse workflow runs, their jobs and logs in your
-terminal, and finds outdated actions in your GitHub Actions workflow files and updates them. It works with both local
-repository clones and remote GitHub repositories.
+Debug CI failures without leaving your terminal, and keep your pinned actions current.
 
-![The runs view: picking a run, stepping through its job's steps, searching the log](docs/runs.gif)
+![A failed run opens on its error; then a search of its log](docs/runs.gif)
 
-> [!NOTE]
-> From v2.0.0 on, this extension is written in Go. Up to v1.2.5 it was the `github-actions-cli` Python package, which
-> is no longer maintained. The `analyze-orgs` command was dropped in the rewrite; see the [changelog](CHANGELOG.md)
-> for the other changes.
->
-> The extension used to be called `gh actions-update` (repository `dsoftwareinc/gh-actions-update`). To switch an
-> existing install to the new name:
->
-> ```shell
-> gh extension remove actions-update
-> gh extension install dsoftwareinc/gh-actions-manager
-> ```
+- **From a red run to its error in one key.** A failed run opens on its first error, its log is split by step, and
+  `e`, `[` `]` and `/` move through it.
+- **Nothing to set up.** A [GitHub CLI](https://cli.github.com/) extension that uses your `gh` login, in any clone,
+  or on any repository with `--repo OWNER/REPO`.
+- **One tool for your CI.** Browse runs, start workflows, approve deployments and download artifacts, and update
+  outdated actions in local clones or remote repositories, keeping those pinned to a commit pinned.
+
+Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in your IDE: for JetBrains IDEs, see the
+[GitHub Actions Manager plugin](https://plugins.jetbrains.com/plugin/19347-github-actions-manager).
 
 ## Features
 
@@ -55,6 +50,21 @@ platform from the [releases page](https://github.com/dsoftwareinc/gh-actions-man
 ```shell
 go install github.com/dsoftwareinc/gh-actions-manager/v2@latest
 ```
+
+### Coming from `gh actions-update` or `github-actions-cli`
+
+> [!NOTE]
+> From v2.0.0 on, this extension is written in Go. Up to v1.2.5 it was the `github-actions-cli` Python package, which
+> is no longer maintained. The `analyze-orgs` command was dropped in the rewrite; see the [changelog](CHANGELOG.md)
+> for the other changes.
+>
+> The extension used to be called `gh actions-update` (repository `dsoftwareinc/gh-actions-update`). To switch an
+> existing install to the new name:
+>
+> ```shell
+> gh extension remove actions-update
+> gh extension install dsoftwareinc/gh-actions-manager
+> ```
 
 ## Quick start
 
