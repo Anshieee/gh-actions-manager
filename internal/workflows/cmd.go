@@ -18,12 +18,15 @@ const defaultCommitMsg = "chore(ci):update actions"
 
 type updateOptions struct {
 	update    bool
+	check     bool
 	commitMsg string
 }
 
 func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 	cmd.Flags().BoolVarP(&opts.update, "update", "u", false,
 		"Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)")
+	cmd.Flags().BoolVar(&opts.check, "check", false, "Exit with status 1 if any updates are available, without writing changes")
+	cmd.MarkFlagsMutuallyExclusive("check", "update")
 	cmd.Flags().StringVar(&opts.commitMsg, "commit-msg", defaultCommitMsg, "Commit message, only used for remote repos")
 }
 
@@ -178,6 +181,7 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	}
 
 	versions := make(map[string][]actionVersion, len(workflows))
+	hasUpdates := false
 	for _, wf := range workflows {
 		for _, u := range wf.Uses {
 			if !isVersionedAction(u) {
@@ -188,10 +192,14 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 				return err
 			}
 			versions[wf.Path] = append(versions[wf.Path], v)
+			hasUpdates = hasUpdates || v.Latest != ""
 		}
 	}
 	printVersions(a, workflows, versions)
 
+	if opts.check && hasUpdates {
+		return errors.New("action updates are available")
+	}
 	if !opts.update {
 		return nil
 	}

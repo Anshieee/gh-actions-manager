@@ -102,6 +102,48 @@ func TestUpdateActionsDryRun(t *testing.T) {
 	}
 }
 
+func TestUpdateActionsCheck(t *testing.T) {
+	for _, tt := range []struct {
+		name           string
+		latestCheckout string
+		wantUpdate     bool
+	}{
+		{name: "new release", latestCheckout: "v4.0.0", wantUpdate: true},
+		{name: "up to date", latestCheckout: "v3.5.0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := newLocalRepo(t)
+			api := releasesAPI(tt.latestCheckout, "v4.0.0")
+			res := runCmd(t, api, "token", "--repo", root, "update-actions", "--check")
+			if tt.wantUpdate {
+				if res.err == nil || !strings.Contains(res.err.Error(), "updates are available") {
+					t.Fatalf("expected the update-available error, got %v", res.err)
+				}
+				if !strings.Contains(res.stdout, "v3.5.0 ==> v4.0.0") {
+					t.Fatalf("update was not listed: %s", res.stdout)
+				}
+			} else if res.err != nil {
+				t.Fatal(res.err)
+			}
+			if got := readFile(t, ciPath(root)); got != sampleWorkflow {
+				t.Errorf("check modified the workflow:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestUpdateActionsCheckRejectsUpdateFlag(t *testing.T) {
+	api := releasesAPI("v4.0.0", "v4.0.0")
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	res := runCmd(t, api, "token", "--repo", "owner/repo", "update-actions", "--check", "--update")
+	if res.err == nil || !strings.Contains(res.err.Error(), "[check update]") {
+		t.Errorf("expected the check/update conflict, got %v", res.err)
+	}
+	if len(api.Puts) != 0 || res.apiCreated {
+		t.Errorf("conflicting flags contacted the API or created commits: %+v", api.Puts)
+	}
+}
+
 func TestUpdateActionsUpdatesLocalFiles(t *testing.T) {
 	tests := []struct {
 		name string

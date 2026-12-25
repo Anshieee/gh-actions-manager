@@ -252,9 +252,14 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
 rewritten in place, and remote repositories get one commit per updated workflow.
 
+Use `--check` in CI to exit with status 1 when an update is available. This mode only reports changes.
+
 ```shell
 # Check for updates in the current repository
 gh actions-manager update-actions
+
+# Fail a CI job if updates are available
+gh actions-manager update-actions --check
 
 # Apply updates to local workflow files
 gh actions-manager update-actions --update
@@ -273,9 +278,10 @@ Usage:
   gh actions-manager update-actions [flags]
 
 Flags:
-      --commit-msg string   Commit message, only used for remote repos (default "chore(ci):update actions")
-  -h, --help                help for update-actions
-  -u, --update              Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
+      --check[=true|false]    Exit with status 1 if any updates are available, without writing changes
+      --commit-msg string     Commit message, only used for remote repos (default "chore(ci):update actions")
+  -h, --help[=true|false]     help for update-actions
+  -u, --update[=true|false]   Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
 ```
 
 ### `list-workflows`

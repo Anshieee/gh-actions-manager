@@ -1,3 +1,7 @@
+## Unreleased
+
+- `update-actions --check` lists available updates and exits with status 1 when it finds one, without writing changes.
+
 ## v2.3.0
 
 ### ⚠️ Breaking Changes
