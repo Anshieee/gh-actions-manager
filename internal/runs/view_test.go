@@ -656,6 +656,25 @@ func TestRunsViewKeysShowHowToSelectTextInASmallWindow(t *testing.T) {
 	}
 }
 
+func TestRunsViewYCopiesTheSelectedRunURL(t *testing.T) {
+	const url = "https://github.com/owner/repo/actions/runs/2"
+	tv := newTestView(t, newTestRunsAPI(), 140, 30)
+	tv.press("down") // the second run
+	for _, paneKey := range []string{"1", "2", "3"} {
+		tv.press(paneKey)
+		_, cmd := tv.Update(keyMsg("y"))
+		if cmd == nil {
+			t.Fatalf("in pane %s, y returned no command", paneKey)
+		}
+		if got, want := cmd(), tea.SetClipboard(url)(); got != want {
+			t.Errorf("in pane %s, y copied %v, want %v", paneKey, got, want)
+		}
+		if f := footer(tv); !strings.Contains(f, "Copied "+url) {
+			t.Errorf("in pane %s, footer is %q, want it to say the URL was copied", paneKey, f)
+		}
+	}
+}
+
 func TestRunsViewClickOnTheBlankLastLine(t *testing.T) {
 	api := newTestRunsAPI()
 	for id := int64(3); id <= 10; id++ {

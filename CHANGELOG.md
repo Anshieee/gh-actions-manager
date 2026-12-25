@@ -1,3 +1,9 @@
+## Unreleased
+
+### 🚀 Features
+
+- `y` in the `runs` view copies the selected run's URL to the clipboard (OSC 52, so it works over SSH too)
+
 ## v2.3.0
 
 ### ⚠️ Breaking Changes

@@ -351,16 +351,18 @@ func (v *runsView) hints() []string {
 		hints = []string{"↑↓ scroll", "? close", "shift+drag selects text (option+drag on macOS)"}
 		last = []string{"q quit"}
 	case v.focus == paneRuns:
-		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", panes, "v file", "R refresh", "z zoom"}
+		hints = []string{"↑↓ select", "enter jobs", "/ filter", "d run workflow", panes, "v file", "y copy URL",
+			"R refresh", "z zoom"}
 	case v.focus == paneJobs:
-		hints = []string{"↑↓ select", "→ steps", "enter log", panes, "v file", "R refresh", "z zoom"}
-	case v.focus == paneArtifacts:
-		hints = []string{"↑↓ select", "enter download", panes, "v file", "R refresh", "z zoom"}
-	case v.fileShown:
-		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", panes, "w wrap", "z zoom"}
-	default:
-		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", panes, "v file", "t time", "w wrap",
+		hints = []string{"↑↓ select", "→ steps", "enter log", panes, "v file", "y copy URL", "R refresh",
 			"z zoom"}
+	case v.focus == paneArtifacts:
+		hints = []string{"↑↓ select", "enter download", panes, "v file", "y copy URL", "R refresh", "z zoom"}
+	case v.fileShown:
+		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", panes, "y copy URL", "w wrap", "z zoom"}
+	default:
+		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", panes, "v file", "y copy URL", "t time",
+			"w wrap", "z zoom"}
 	}
 	if run, ok := v.selectedRun(); ok && run.Status == "waiting" && !v.help && v.focus != paneLog {
 		hints = slices.Insert(hints, 2, "a approve")

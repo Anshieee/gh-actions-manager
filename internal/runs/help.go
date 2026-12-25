@@ -19,6 +19,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"tab, shift+tab", "next, previous pane"},
 			{"1 2 3 4", "go to the runs, the jobs, the log, the artifacts"},
 			{"v", "view the run's workflow file, or the log again"},
+			{"y", "copy the selected run's URL to the clipboard"},
 			{"a", "approve or reject the deployments the run waits for"},
 			{"z", "zoom the pane in and out"},
 			{"R", "refresh now (the view also refreshes by itself)"},

@@ -559,6 +559,16 @@ func (v *runsView) showSelectedLog() tea.Cmd {
 	return v.later(paneJobs, func() tea.Cmd { return v.loadLog(j) })
 }
 
+// copyRunURL copies the selected run's address to the clipboard, with OSC 52, and says so in the footer.
+func (v *runsView) copyRunURL() tea.Cmd {
+	run, ok := v.selectedRun()
+	if !ok || run.HTMLURL == "" {
+		return nil
+	}
+	v.status = "Copied " + run.HTMLURL + " to the clipboard"
+	return tea.SetClipboard(run.HTMLURL)
+}
+
 func (v *runsView) selectedRun() (github.WorkflowRun, bool) {
 	if v.runList.index < 0 || v.runList.index >= len(v.runs) {
 		return github.WorkflowRun{}, false
@@ -694,6 +704,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.refresh()
 	case "v":
 		return v.toggleFile()
+	case "y":
+		return v.copyRunURL()
 	case "a":
 		return v.startApproval()
 	}

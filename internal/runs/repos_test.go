@@ -604,6 +604,13 @@ func TestReposResponsesReachTheirView(t *testing.T) {
 	}
 }
 
+func TestWrapCmdPassesTheClipboardCommandThrough(t *testing.T) {
+	const url = "https://github.com/o/a/actions/runs/1"
+	if got, want := wrapCmd(1, tea.SetClipboard(url))(), tea.SetClipboard(url)(); got != want {
+		t.Errorf("wrapCmd returned %T %v, want the clipboard message %T %v", got, got, want, want)
+	}
+}
+
 func TestReposRefresh(t *testing.T) {
 	fake := newReposAPI()
 	tr := newTestRepos(t, fake, runsViewOptions{}, 140, 30, "o/a", "o/b", "o/c")

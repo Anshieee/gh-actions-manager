@@ -178,6 +178,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `enter`                     | Go to the jobs, then to the log; download the selected artifact        |
 | `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |
 | `v`                         | View the run's workflow file at the run's commit, or the log again     |
+| `y`                         | Copy the selected run's URL to the clipboard                           |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
 | `/`                         | In the runs: filter them by workflow, branch, user, event or status    |

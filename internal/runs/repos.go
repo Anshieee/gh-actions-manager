@@ -108,9 +108,18 @@ func wrapCmd(repo int, cmd tea.Cmd) tea.Cmd {
 		case tea.QuitMsg:
 			return msg
 		default:
+			if isSetClipboard(msg) {
+				return msg // the program writes it to the terminal itself
+			}
 			return repoMsg{repo: repo, msg: msg}
 		}
 	}
+}
+
+// isSetClipboard reports whether msg is Bubble Tea's command message that sets the clipboard. The program handles it
+// itself, so it must reach the program unwrapped.
+func isSetClipboard(msg tea.Msg) bool {
+	return fmt.Sprintf("%T", msg) == "tea.setClipboardMsg"
 }
 
 func (t *reposView) deliver(repo int, msg tea.Msg) tea.Cmd {
